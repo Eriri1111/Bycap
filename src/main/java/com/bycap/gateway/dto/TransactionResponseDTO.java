@@ -1,18 +1,19 @@
 package com.bycap.gateway.dto;
 
+import java.time.LocalDateTime;
+
 /**
- * DTO de Salida — Resultado del procesamiento de una transacción.
- *
- * @param transactionId UUID de la transacción como String.
- * @param reference     Referencia única (ej. "BYCAP-ORD-1700000000000").
- * @param amountInCents Monto procesado en centavos.
- * @param status        Estado final: "APPROVED", "DECLINED" o "ERROR".
- * @param paymentMethod Código del método utilizado: "CARD", "NFC", etc.
+ * Output DTO — Payment transaction processing result & ledger record.
  */
 public record TransactionResponseDTO(
     String transactionId,
     String reference,
     Long amountInCents,
+    String currency,
     String status,
-    String paymentMethod
+    String paymentMethod,
+    String customerEmail,
+    String customerName,
+    String gatewayTransactionId,
+    LocalDateTime createdAt
 ) {}

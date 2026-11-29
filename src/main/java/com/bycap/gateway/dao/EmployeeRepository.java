@@ -1,23 +1,20 @@
 package com.bycap.gateway.dao;
 
 import com.bycap.gateway.model.Employee;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Interfaz DAO: Contrato de persistencia para Empleados.
- *
- * Define las operaciones de acceso a datos para la entidad Employee.
- * Las implementaciones concretas (InMemory, JPA) se encuentran
- * en el mismo paquete dao, siguiendo la convención tradicional.
+ * DAO Interface backed by Spring Data JPA for Employee persistence.
  */
-public interface EmployeeRepository {
+@Repository
+public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
 
-    Employee save(Employee employee);
+    Optional<Employee> findByEmailIgnoreCase(String email);
 
-    Optional<Employee> findByEmail(String email);
-
-    List<Employee> findByMerchantId(UUID merchantId);
+    List<Employee> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId);
 }

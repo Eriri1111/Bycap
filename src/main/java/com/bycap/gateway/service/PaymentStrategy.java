@@ -4,15 +4,11 @@ import com.bycap.gateway.dto.TransactionResponseDTO;
 import com.bycap.gateway.model.Transaction;
 
 /**
- * Interfaz Strategy — Métodos de Pago.
+ * Strategy Interface — Payment Methods.
  *
- * Define el contrato que deben cumplir todos los adaptadores de pago
- * (tarjeta, NFC, PSE, NEQUI, etc.).
- *
- * Para agregar un nuevo método de pago:
- *   1. Crear una clase en este paquete que implemente esta interfaz.
- *   2. Registrarla en BycapGatewayApplication.
- *   3. NO modificar ProcessPaymentService.
+ * Defines the contract for all payment adapters (CARD, NFC, PSE, NEQUI).
+ * Adding a new payment method only requires creating a new @Component implementing
+ * this interface — zero changes needed in ProcessPaymentService (Open/Closed Principle).
  */
 public interface PaymentStrategy {
     String getPaymentMethodIdentifier();

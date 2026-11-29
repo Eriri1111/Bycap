@@ -3,56 +3,64 @@ package com.bycap.gateway.service;
 import com.bycap.gateway.dao.TransactionRepository;
 import com.bycap.gateway.dto.CreateTransactionDTO;
 import com.bycap.gateway.dto.TransactionResponseDTO;
+import com.bycap.gateway.dto.WompiWebhookEventDTO;
 import com.bycap.gateway.model.Transaction;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Servicio: Procesamiento de un pago a través del gateway Bycap.
- *
- * Flujo:
- *   1. Generar referencia única idempotente (RN-03).
- *   2. Instanciar Transaction en estado PENDING (valida monto mínimo RN-02).
- *   3. Resolver la PaymentStrategy por código de método (polimorfismo).
- *   4. Delegar el procesamiento al adaptador concreto.
- *   5. Persistir la transacción con su estado final.
- *   6. Retornar el DTO de respuesta.
+ * Service: Processing payments & handling Wompi webhook state updates in Bycap Gateway.
  */
+@Service
 public class ProcessPaymentService {
 
     private final TransactionRepository transactionRepository;
     private final List<PaymentStrategy> paymentStrategies;
+    private final SignatureVerificationService signatureVerificationService;
+    private final UUID defaultMerchantId;
 
     public ProcessPaymentService(TransactionRepository transactionRepository,
-                                  List<PaymentStrategy> paymentStrategies) {
+                                 List<PaymentStrategy> paymentStrategies,
+                                 SignatureVerificationService signatureVerificationService,
+                                 @Value("${bycap.merchant.default-id:11111111-1111-1111-1111-111111111111}") String defaultMerchantIdStr) {
         this.transactionRepository = transactionRepository;
-        this.paymentStrategies     = paymentStrategies;
+        this.paymentStrategies = paymentStrategies;
+        this.signatureVerificationService = signatureVerificationService;
+        this.defaultMerchantId = UUID.fromString(defaultMerchantIdStr);
     }
 
-    /**
-     * Procesa un pago.
-     *
-     * @param dto Datos de la transacción.
-     * @return DTO con el ID, referencia y estado final.
-     * @throws IllegalArgumentException si el monto es inválido o el método no está soportado.
-     */
+    @Transactional
     public TransactionResponseDTO execute(CreateTransactionDTO dto) {
-        PaymentStrategy strategy = paymentStrategies.stream()
-            .filter(s -> s.getPaymentMethodIdentifier().equalsIgnoreCase(dto.paymentMethodCode()))
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("Método de pago no soportado: " + dto.paymentMethodCode()));
+        if (dto.paymentMethodCode() == null || dto.paymentMethodCode().isBlank()) {
+            throw new IllegalArgumentException("Payment method code is required.");
+        }
 
-       Transaction transaction = new Transaction(
+        PaymentStrategy strategy = paymentStrategies.stream()
+            .filter(s -> s.getPaymentMethodIdentifier().equalsIgnoreCase(dto.paymentMethodCode().trim()))
+            .findFirst()
+            .orElseThrow(() -> new IllegalArgumentException(
+                "Unsupported payment method: " + dto.paymentMethodCode() + ". Supported: " + getAvailableMethods()));
+
+        UUID merchantId = dto.merchantId() != null ? dto.merchantId() : defaultMerchantId;
+        String uniqueRef = "BYCAP-ORD-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+
+        Transaction transaction = new Transaction(
             UUID.randomUUID(),
-            dto.merchantId(),
-            "BYCAP-ORD-" + System.currentTimeMillis(),
+            merchantId,
+            uniqueRef,
             dto.amountInCents(),
             "COP",
-            dto.customerEmail()
+            dto.paymentMethodCode().toUpperCase(),
+            dto.customerEmail(),
+            dto.customerName()
         );
 
         TransactionResponseDTO response = strategy.processPayment(transaction, dto.token());
+        transaction.setGatewayTransactionId(response.gatewayTransactionId());
 
         if ("APPROVED".equalsIgnoreCase(response.status())) {
             transaction.markAsApproved();
@@ -60,15 +68,62 @@ public class ProcessPaymentService {
             transaction.markAsDeclined();
         }
 
-        transactionRepository.save(transaction);
+        Transaction saved = transactionRepository.save(transaction);
+        return toDTO(saved);
+    }
 
-       return response;
+    @Transactional(readOnly = true)
+    public List<TransactionResponseDTO> getTransactionsByMerchant(UUID merchantId) {
+        UUID targetId = merchantId != null ? merchantId : defaultMerchantId;
+        return transactionRepository.findByMerchantIdOrderByCreatedAtDesc(targetId)
+            .stream()
+            .map(this::toDTO)
+            .toList();
+    }
+
+    @Transactional
+    public TransactionResponseDTO processWebhookEvent(WompiWebhookEventDTO event) {
+        if (!signatureVerificationService.isValidSignature(event)) {
+            throw new IllegalArgumentException("Invalid SHA-256 webhook signature checksum.");
+        }
+
+        Transaction tx = transactionRepository.findByReferenceIgnoreCase(event.reference())
+            .orElseThrow(() -> new IllegalArgumentException("Transaction not found for reference: " + event.reference()));
+
+        Transaction.TransactionStatus newStatus;
+        try {
+            newStatus = Transaction.TransactionStatus.valueOf(event.status().toUpperCase().trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Unsupported webhook transaction status: " + event.status());
+        }
+
+        tx.applyWebhookStatus(newStatus, event.wompiTransactionId());
+        Transaction saved = transactionRepository.save(tx);
+        return toDTO(saved);
+    }
+
+    public List<String> getAvailableMethodsList() {
+        return paymentStrategies.stream()
+            .map(PaymentStrategy::getPaymentMethodIdentifier)
+            .toList();
     }
 
     private String getAvailableMethods() {
-        return paymentStrategies.stream()
-            .map(PaymentStrategy::getPaymentMethodIdentifier)
-            .reduce((a, b) -> a + ", " + b)
-            .orElse("ninguno registrado");
+        return String.join(", ", getAvailableMethodsList());
+    }
+
+    public TransactionResponseDTO toDTO(Transaction tx) {
+        return new TransactionResponseDTO(
+            tx.getId().toString(),
+            tx.getReference(),
+            tx.getAmountInCents(),
+            tx.getCurrency(),
+            tx.getStatus().name(),
+            tx.getPaymentMethodCode(),
+            tx.getCustomerEmail(),
+            tx.getCustomerName(),
+            tx.getGatewayTransactionId(),
+            tx.getCreatedAt()
+        );
     }
 }

@@ -1,23 +1,20 @@
 package com.bycap.gateway.dao;
 
 import com.bycap.gateway.model.Transaction;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Interfaz DAO: Contrato de persistencia para Transacciones.
- *
- * Define las operaciones de acceso a datos para la entidad Transaction.
- * Las implementaciones concretas (InMemory, JPA) se encuentran
- * en el mismo paquete dao, siguiendo la convención tradicional.
+ * DAO Interface backed by Spring Data JPA for Transaction persistence.
  */
-public interface TransactionRepository {
+@Repository
+public interface TransactionRepository extends JpaRepository<Transaction, UUID> {
 
-    Transaction save(Transaction transaction);
+    Optional<Transaction> findByReferenceIgnoreCase(String reference);
 
-    Optional<Transaction> findByReference(String reference);
-
-    List<Transaction> findByMerchantId(UUID merchantId);
+    List<Transaction> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId);
 }

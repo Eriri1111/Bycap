@@ -1,20 +1,21 @@
 package com.bycap.gateway.dto;
 
+import java.util.Map;
 import java.util.UUID;
 
 /**
- * DTO de Salida — Métricas agregadas del dashboard de un comercio.
- *
- * @param merchantId                UUID del comercio consultado.
- * @param totalApprovedAmountCents  Suma total en centavos de transacciones APPROVED.
- * @param totalTransactionsCount    Número total de transacciones (todos los estados).
- * @param approvedCount             Número de transacciones APPROVED.
- * @param declinedCount             Número de transacciones DECLINED.
+ * Output DTO — Aggregated commercial dashboard analytics for a merchant.
  */
 public record DashboardMetricsDTO(
     UUID merchantId,
+    String merchantName,
     long totalApprovedAmountCents,
     long totalTransactionsCount,
     long approvedCount,
-    long declinedCount
+    long declinedCount,
+    long pendingCount,
+    double approvalRate,
+    long averageTicketCents,
+    Map<String, Long> volumeByMethodCents,
+    Map<String, Long> countByMethod
 ) {}

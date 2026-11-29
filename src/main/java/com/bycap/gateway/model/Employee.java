@@ -1,42 +1,64 @@
 package com.bycap.gateway.model;
 
+import jakarta.persistence.*;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * Entidad principal: Empleado del Comercio.
+ * Core Domain Entity: Merchant Employee.
  *
- * Principio: Information Expert (GRASP) — la entidad valida sus propias
- * invariantes de negocio (formato de email, rol válido) en el constructor,
- * garantizando que nunca exista un Employee en estado inválido.
+ * GRASP Information Expert: Validates its own invariants (valid email, non-blank name, valid role)
+ * upon instantiation while mapping cleanly to a relational database table via JPA.
  */
+@Entity
+@Table(name = "employees")
 public class Employee {
 
-    private final UUID id;
-    private final String fullName;
-    private final String email;
-    private final UUID merchantId;
-    private final Role role;
+    @Id
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @Column(name = "full_name", nullable = false, length = 150)
+    private String fullName;
+
+    @Column(name = "email", nullable = false, unique = true, length = 150)
+    private String email;
+
+    @Column(name = "merchant_id", nullable = false)
+    private UUID merchantId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 30)
+    private Role role;
+
+    @Column(name = "active", nullable = false)
     private boolean active;
 
-    /** Roles funcionales del sistema Bycap (RF-04, RF-05). */
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
     public enum Role {
         SUPER_ADMIN,
         MERCHANT_ADMIN,
         CASHIER
     }
 
+    protected Employee() {
+        // Required by JPA
+    }
+
     public Employee(UUID id, String fullName, String email, UUID merchantId, Role role) {
         if (fullName == null || fullName.isBlank()) {
-            throw new IllegalArgumentException("El nombre completo del empleado no puede estar vacío.");
+            throw new IllegalArgumentException("Employee full name cannot be empty.");
         }
-        if (email == null || !email.contains("@")) {
-            throw new IllegalArgumentException("El correo electrónico no tiene un formato válido.");
+        if (email == null || !email.contains("@") || email.isBlank()) {
+            throw new IllegalArgumentException("Email address does not have a valid format.");
         }
         if (merchantId == null) {
-            throw new IllegalArgumentException("El ID del comercio no puede ser nulo.");
+            throw new IllegalArgumentException("Merchant ID cannot be null.");
         }
         if (role == null) {
-            throw new IllegalArgumentException("El rol del empleado no puede ser nulo.");
+            throw new IllegalArgumentException("Employee role cannot be null.");
         }
 
         this.id         = id != null ? id : UUID.randomUUID();
@@ -45,17 +67,20 @@ public class Employee {
         this.merchantId = merchantId;
         this.role       = role;
         this.active     = true;
+        this.createdAt  = LocalDateTime.now();
     }
 
     public void deactivate() { this.active = false; }
     public void activate()   { this.active = true; }
+    public void toggleStatus() { this.active = !this.active; }
 
-    public UUID getId()         { return id; }
-    public String getFullName() { return fullName; }
-    public String getEmail()    { return email; }
-    public UUID getMerchantId() { return merchantId; }
-    public Role getRole()       { return role; }
-    public boolean isActive()   { return active; }
+    public UUID getId()                 { return id; }
+    public String getFullName()         { return fullName; }
+    public String getEmail()            { return email; }
+    public UUID getMerchantId()         { return merchantId; }
+    public Role getRole()               { return role; }
+    public boolean isActive()           { return active; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
 
     @Override
     public String toString() {
