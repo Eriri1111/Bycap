@@ -15,7 +15,7 @@
 
     <groupId>com.bycap</groupId>
     <artifactId>bycap-gateway</artifactId>
-    <version>2.0.0</version>
+    <version>2.2.0</version>
     <packaging>jar</packaging>
 
     <name>Bycap Commercial Payment Gateway</name>
@@ -33,10 +33,22 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
-        <!-- Spring Boot Data JPA & JDBC -->
+        <!-- Spring Boot Data JPA &amp; JDBC -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!-- Bean Validation (@NotBlank, @Size, @Email, etc.) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- Flyway — Versioned database migrations -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
         </dependency>
 
         <!-- PostgreSQL Driver (Production / External DB) -->
@@ -46,14 +58,14 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- H2 Embedded Database (Zero-config local execution & testing) -->
+        <!-- H2 Embedded Database (Zero-config local execution &amp; testing) -->
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <scope>runtime</scope>
         </dependency>
 
-        <!-- JUnit 5 & Spring Boot Test -->
+        <!-- JUnit 5 &amp; Spring Boot Test -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
