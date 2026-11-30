@@ -556,6 +556,36 @@
                     </table>
                   </div>
                 </div>
+                <div class="card mt-3 d-none" id="locStaffCard">
+                  <div class="card-header">
+                    <h3 class="card-title" id="locStaffTitle">Location Staff</h3>
+                    <div class="card-actions">
+                      <button type="button" class="btn-close" id="locStaffCloseBtn" aria-label="Close"></button>
+                    </div>
+                  </div>
+                  <div class="card-body border-bottom">
+                    <div class="input-group">
+                      <select class="form-select" id="locStaffSelect" aria-label="Employee to assign"></select>
+                      <button type="button" class="btn btn-primary" id="locStaffAssignBtn">
+                        <i class="ti ti-user-plus me-1"></i> Assign
+                      </button>
+                    </div>
+                    <div class="alert alert-danger d-none mt-3 mb-0" id="locStaffError" role="alert"></div>
+                  </div>
+                  <div class="table-responsive">
+                    <table class="table table-vcenter card-table">
+                      <thead>
+                        <tr>
+                          <th>Employee</th>
+                          <th>Role</th>
+                          <th>Assigned</th>
+                          <th class="w-1"></th>
+                        </tr>
+                      </thead>
+                      <tbody id="locStaffTableBody"></tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             </div>
           </section>

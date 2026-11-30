@@ -17,6 +17,7 @@
   let merchantId = null;
   let locations = [];
   let editingId = null;
+  let staffLocationId = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -64,6 +65,8 @@
       locations = await request(`${API_BASE}/merchants/${id}/locations`);
       renderKpis();
       renderTable();
+      const staffLocation = locations.find((l) => l.id === staffLocationId);
+      if (staffLocationId && (!staffLocation || staffLocation.status === 'CLOSED')) closeStaff();
     } catch (err) {
       $('locTableBody').innerHTML =
         `<tr><td colspan="5" class="text-danger text-center py-4">${escapeHtml(err.message)}</td></tr>`;
@@ -86,6 +89,7 @@
       ? { status: 'INACTIVE', label: 'Deactivate' }
       : { status: 'ACTIVE', label: 'Activate' };
     return `
+      <button class="btn btn-sm btn-outline-info" data-action="staff" data-id="${location.id}"><i class="ti ti-users me-1"></i>Staff</button>
       <button class="btn btn-sm btn-outline-primary" data-action="edit" data-id="${location.id}">Edit</button>
       <button class="btn btn-sm btn-outline-secondary" data-action="status" data-status="${toggle.status}" data-id="${location.id}">${toggle.label}</button>
       <button class="btn btn-sm btn-outline-danger" data-action="status" data-status="CLOSED" data-id="${location.id}">Close</button>`;
@@ -165,7 +169,7 @@
   async function changeStatus(id, status) {
     const location = locations.find((l) => l.id === id);
     if (status === 'CLOSED' &&
-        !confirm(`Close "${location ? location.name : 'this location'}" permanently? A closed location cannot be reopened or edited.`)) {
+        !confirm(`Close "${location ? location.name : 'this location'}" permanently? Its staff will be removed and it cannot be reopened or edited.`)) {
       return;
     }
     try {
@@ -180,6 +184,86 @@
       alert(err.message);
     }
   }
+
+  function showStaffError(message) {
+    $('locStaffError').textContent = message;
+    $('locStaffError').classList.remove('d-none');
+  }
+
+  function closeStaff() {
+    staffLocationId = null;
+    $('locStaffCard').classList.add('d-none');
+  }
+
+  async function loadStaff() {
+    const location = locations.find((l) => l.id === staffLocationId);
+    if (!location) return;
+    $('locStaffError').classList.add('d-none');
+    try {
+      const [employees, assigned] = await Promise.all([
+        request(`${API_BASE}/employees`),
+        request(`${API_BASE}/locations/${location.id}/employees`)
+      ]);
+      $('locStaffTitle').textContent = `Staff · ${location.name} (${assigned.length})`;
+
+      const assignedIds = new Set(assigned.map((a) => a.employeeId));
+      const available = employees.filter((e) => e.active && !assignedIds.has(e.id));
+      $('locStaffSelect').innerHTML = available.length
+        ? available.map((e) => `<option value="${e.id}">${escapeHtml(e.fullName)} · ${escapeHtml(e.role)}</option>`).join('')
+        : '<option value="">No more active employees to assign</option>';
+      $('locStaffSelect').disabled = !available.length;
+      $('locStaffAssignBtn').disabled = !available.length;
+
+      $('locStaffTableBody').innerHTML = assigned.length
+        ? assigned.map((a) => `
+          <tr>
+            <td>
+              <div class="fw-semibold">${escapeHtml(a.employeeName)}</div>
+              <div class="small text-secondary">${escapeHtml(a.employeeEmail)}</div>
+            </td>
+            <td><span class="badge bg-purple-lt">${escapeHtml(a.employeeRole)}</span></td>
+            <td class="text-secondary">${new Date(a.assignedAt).toLocaleDateString()}</td>
+            <td><button class="btn btn-sm btn-outline-danger" data-employee="${a.employeeId}">Remove</button></td>
+          </tr>`).join('')
+        : '<tr><td colspan="4" class="text-secondary text-center py-4">Nobody works here yet.</td></tr>';
+    } catch (err) {
+      showStaffError(err.message);
+    }
+  }
+
+  function openStaff(id) {
+    staffLocationId = id;
+    $('locStaffCard').classList.remove('d-none');
+    loadStaff();
+    $('locStaffCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  $('locStaffAssignBtn').addEventListener('click', async () => {
+    const employeeId = $('locStaffSelect').value;
+    if (!staffLocationId || !employeeId) return;
+    try {
+      const assignment = await request(`${API_BASE}/locations/${staffLocationId}/employees/${employeeId}`, { method: 'POST' });
+      audit(`${assignment.employeeName} assigned to ${assignment.locationCode}.`);
+      await loadStaff();
+    } catch (err) {
+      showStaffError(err.message);
+    }
+  });
+
+  $('locStaffTableBody').addEventListener('click', async (e) => {
+    const button = e.target.closest('button[data-employee]');
+    if (!button || !staffLocationId) return;
+    try {
+      const assignment = await request(
+        `${API_BASE}/locations/${staffLocationId}/employees/${button.dataset.employee}`, { method: 'DELETE' });
+      audit(`${assignment.employeeName} removed from ${assignment.locationCode}.`);
+      await loadStaff();
+    } catch (err) {
+      showStaffError(err.message);
+    }
+  });
+
+  $('locStaffCloseBtn').addEventListener('click', closeStaff);
 
   $('locationForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -221,6 +305,7 @@
   $('locTableBody').addEventListener('click', (e) => {
     const button = e.target.closest('button[data-action]');
     if (!button) return;
+    if (button.dataset.action === 'staff') openStaff(button.dataset.id);
     if (button.dataset.action === 'edit') startEdit(button.dataset.id);
     if (button.dataset.action === 'status') changeStatus(button.dataset.id, button.dataset.status);
   });
