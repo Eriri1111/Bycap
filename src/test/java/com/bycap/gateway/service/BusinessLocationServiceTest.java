@@ -1,6 +1,7 @@
 package com.bycap.gateway.service;
 
 import com.bycap.gateway.dao.BusinessLocationRepository;
+import com.bycap.gateway.dao.EmployeeLocationRepository;
 import com.bycap.gateway.dao.MerchantRepository;
 import com.bycap.gateway.dto.BusinessLocationResponseDTO;
 import com.bycap.gateway.dto.CreateBusinessLocationDTO;
@@ -10,6 +11,8 @@ import com.bycap.gateway.exception.DuplicateLocationCodeException;
 import com.bycap.gateway.exception.MerchantNotFoundException;
 import com.bycap.gateway.model.BusinessLocation;
 import com.bycap.gateway.model.BusinessType;
+import com.bycap.gateway.model.Employee;
+import com.bycap.gateway.model.EmployeeLocation;
 import com.bycap.gateway.model.LocationStatus;
 import com.bycap.gateway.model.Merchant;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,12 +45,15 @@ class BusinessLocationServiceTest {
     @Mock
     private MerchantRepository merchantRepository;
 
+    @Mock
+    private EmployeeLocationRepository assignmentRepository;
+
     private BusinessLocationService service;
     private Merchant merchant;
 
     @BeforeEach
     void setUp() {
-        service = new BusinessLocationService(locationRepository, merchantRepository);
+        service = new BusinessLocationService(locationRepository, merchantRepository, assignmentRepository);
         merchant = new Merchant(MERCHANT_ID, "Bycap S.A.S.", "Bycap", "900123456-1", "admin@bycap.io", null);
     }
 
@@ -214,6 +220,34 @@ class BusinessLocationServiceTest {
         BusinessLocationResponseDTO result = service.changeStatus(location.getId(), LocationStatus.CLOSED);
 
         assertEquals(LocationStatus.CLOSED, result.status());
+    }
+
+    @Test
+    @DisplayName("Al cerrar un local se retiran todos sus empleados")
+    void closingLocationDeactivatesItsAssignments() {
+        BusinessLocation location = existingLocation();
+        Employee cashier = new Employee(null, "Santiago Mendoza", "santiago@bycap.io", MERCHANT_ID, Employee.Role.CASHIER);
+        EmployeeLocation assignment = new EmployeeLocation(cashier, location);
+        when(locationRepository.findById(location.getId())).thenReturn(Optional.of(location));
+        when(assignmentRepository.findByBusinessLocationIdAndActiveTrueOrderByAssignedAtAsc(location.getId()))
+                .thenReturn(List.of(assignment));
+        saveReturnsArgument();
+
+        service.changeStatus(location.getId(), LocationStatus.CLOSED);
+
+        assertFalse(assignment.isActive());
+    }
+
+    @Test
+    @DisplayName("Desactivar un local no retira a sus empleados")
+    void deactivatingLocationKeepsItsAssignments() {
+        BusinessLocation location = existingLocation();
+        when(locationRepository.findById(location.getId())).thenReturn(Optional.of(location));
+        saveReturnsArgument();
+
+        service.changeStatus(location.getId(), LocationStatus.INACTIVE);
+
+        verifyNoInteractions(assignmentRepository);
     }
 
     @Test

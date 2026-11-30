@@ -1,6 +1,7 @@
 package com.bycap.gateway.service;
 
 import com.bycap.gateway.dao.BusinessLocationRepository;
+import com.bycap.gateway.dao.EmployeeLocationRepository;
 import com.bycap.gateway.dao.MerchantRepository;
 import com.bycap.gateway.dto.BusinessLocationResponseDTO;
 import com.bycap.gateway.dto.CreateBusinessLocationDTO;
@@ -10,6 +11,7 @@ import com.bycap.gateway.exception.DuplicateLocationCodeException;
 import com.bycap.gateway.exception.MerchantNotFoundException;
 import com.bycap.gateway.model.BusinessLocation;
 import com.bycap.gateway.model.BusinessType;
+import com.bycap.gateway.model.EmployeeLocation;
 import com.bycap.gateway.model.LocationStatus;
 import com.bycap.gateway.model.Merchant;
 import org.springframework.stereotype.Service;
@@ -31,17 +33,21 @@ public class BusinessLocationService {
 
     private final BusinessLocationRepository locationRepository;
     private final MerchantRepository merchantRepository;
+    private final EmployeeLocationRepository assignmentRepository;
 
     /**
      * Crea el servicio con sus repositorios.
      *
-     * @param locationRepository repositorio de locales
-     * @param merchantRepository repositorio de comercios
+     * @param locationRepository   repositorio de locales
+     * @param merchantRepository   repositorio de comercios
+     * @param assignmentRepository repositorio de asignaciones de empleados
      */
     public BusinessLocationService(BusinessLocationRepository locationRepository,
-                                   MerchantRepository merchantRepository) {
+                                   MerchantRepository merchantRepository,
+                                   EmployeeLocationRepository assignmentRepository) {
         this.locationRepository = locationRepository;
         this.merchantRepository = merchantRepository;
+        this.assignmentRepository = assignmentRepository;
     }
 
     /**
@@ -127,7 +133,8 @@ public class BusinessLocationService {
     }
 
     /**
-     * Cambia el estado de un local; un local cerrado ya no puede cambiar de estado.
+     * Cambia el estado de un local; al cerrarlo se retiran sus empleados
+     * y ya no puede cambiar de estado.
      *
      * @param locationId id del local
      * @param newStatus  nuevo estado
@@ -148,7 +155,11 @@ public class BusinessLocationService {
         switch (newStatus) {
             case ACTIVE -> location.activate();
             case INACTIVE -> location.deactivate();
-            case CLOSED -> location.close();
+            case CLOSED -> {
+                location.close();
+                assignmentRepository.findByBusinessLocationIdAndActiveTrueOrderByAssignedAtAsc(locationId)
+                        .forEach(EmployeeLocation::deactivate);
+            }
         }
         return BusinessLocationResponseDTO.from(locationRepository.save(location));
     }
