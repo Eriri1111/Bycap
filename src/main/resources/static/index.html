@@ -190,6 +190,12 @@
               </a>
             </li>
             <li class="nav-item">
+              <a class="nav-link" href="#" data-view="view-locations">
+                <span class="nav-link-icon"><i class="ti ti-building-store"></i></span>
+                <span class="nav-link-title">Business Locations</span>
+              </a>
+            </li>
+            <li class="nav-item">
               <a class="nav-link" href="#" data-view="view-webhook">
                 <span class="nav-link-icon"><i class="ti ti-shield-lock"></i></span>
                 <span class="nav-link-title">Webhook &amp; Crypto Lab</span>
@@ -433,6 +439,156 @@
               </div>
             </div>
           </section>
+          <!-- BUSINESS LOCATIONS -->
+          <section id="view-locations" class="view-section">
+            <div class="row row-cards mb-3">
+              <div class="col-6 col-lg-3">
+                <div class="card card-sm"><div class="card-body">
+                  <div class="subheader">Total Locations</div>
+                  <div class="h1 mb-0" id="locKpiTotal">0</div>
+                </div></div>
+              </div>
+              <div class="col-6 col-lg-3">
+                <div class="card card-sm"><div class="card-body">
+                  <div class="subheader">Active</div>
+                  <div class="h1 mb-0 text-green" id="locKpiActive">0</div>
+                </div></div>
+              </div>
+              <div class="col-6 col-lg-3">
+                <div class="card card-sm"><div class="card-body">
+                  <div class="subheader">Inactive</div>
+                  <div class="h1 mb-0 text-yellow" id="locKpiInactive">0</div>
+                </div></div>
+              </div>
+              <div class="col-6 col-lg-3">
+                <div class="card card-sm"><div class="card-body">
+                  <div class="subheader">Closed</div>
+                  <div class="h1 mb-0 text-red" id="locKpiClosed">0</div>
+                </div></div>
+              </div>
+            </div>
+            <div class="row row-cards">
+              <div class="col-lg-4">
+                <div class="card">
+                  <div class="card-header"><h3 class="card-title" id="locFormTitle">Register Business Location</h3></div>
+                  <div class="card-body">
+                    <form id="locationForm">
+                      <div class="mb-3">
+                        <label class="form-label required" for="locName">Name</label>
+                        <input type="text" class="form-control" id="locName" maxlength="200" placeholder="e.g., Restaurante El Rancho" required>
+                      </div>
+                      <div class="row">
+                        <div class="col-5 mb-3">
+                          <label class="form-label required" for="locCode">Code</label>
+                          <input type="text" class="form-control text-uppercase" id="locCode" maxlength="50" placeholder="RST-001" required>
+                        </div>
+                        <div class="col-7 mb-3">
+                          <label class="form-label required" for="locType">Business Type</label>
+                          <select class="form-select" id="locType"></select>
+                        </div>
+                      </div>
+                      <div class="mb-3">
+                        <label class="form-label" for="locAddress">Address</label>
+                        <input type="text" class="form-control" id="locAddress" maxlength="300" placeholder="Calle 16 #9-20">
+                      </div>
+                      <div class="row">
+                        <div class="col-6 mb-3">
+                          <label class="form-label" for="locCity">City</label>
+                          <input type="text" class="form-control" id="locCity" maxlength="100" placeholder="Valledupar">
+                        </div>
+                        <div class="col-6 mb-3">
+                          <label class="form-label" for="locDepartment">Department</label>
+                          <input type="text" class="form-control" id="locDepartment" maxlength="100" placeholder="Cesar">
+                        </div>
+                      </div>
+                      <div class="row">
+                        <div class="col-6 mb-3">
+                          <label class="form-label" for="locPhone">Phone</label>
+                          <input type="text" class="form-control" id="locPhone" maxlength="30">
+                        </div>
+                        <div class="col-6 mb-3">
+                          <label class="form-label" for="locEmail">Email</label>
+                          <input type="email" class="form-control" id="locEmail" maxlength="150">
+                        </div>
+                      </div>
+                      <div class="alert alert-danger d-none" id="locFormError" role="alert"></div>
+                      <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary flex-fill" id="locSubmitBtn">Save Location</button>
+                        <button type="button" class="btn btn-outline-secondary d-none" id="locCancelBtn">Cancel</button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </div>
+              <div class="col-lg-8">
+                <div class="card">
+                  <div class="card-header"><h3 class="card-title">Business Locations</h3></div>
+                  <div class="card-body border-bottom py-3">
+                    <div class="row g-2">
+                      <div class="col-md-6">
+                        <input type="search" class="form-control" id="locSearch" placeholder="Search by name, code or city...">
+                      </div>
+                      <div class="col-6 col-md-3">
+                        <select class="form-select" id="locTypeFilter"><option value="">All types</option></select>
+                      </div>
+                      <div class="col-6 col-md-3">
+                        <select class="form-select" id="locStatusFilter">
+                          <option value="">All statuses</option>
+                          <option value="ACTIVE">Active</option>
+                          <option value="INACTIVE">Inactive</option>
+                          <option value="CLOSED">Closed</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="table-responsive">
+                    <table class="table table-vcenter card-table">
+                      <thead>
+                        <tr>
+                          <th>Location</th>
+                          <th>Type</th>
+                          <th>City</th>
+                          <th>Status</th>
+                          <th class="w-1">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody id="locTableBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="card mt-3 d-none" id="locStaffCard">
+                  <div class="card-header">
+                    <h3 class="card-title" id="locStaffTitle">Location Staff</h3>
+                    <div class="card-actions">
+                      <button type="button" class="btn-close" id="locStaffCloseBtn" aria-label="Close"></button>
+                    </div>
+                  </div>
+                  <div class="card-body border-bottom">
+                    <div class="input-group">
+                      <select class="form-select" id="locStaffSelect" aria-label="Employee to assign"></select>
+                      <button type="button" class="btn btn-primary" id="locStaffAssignBtn">
+                        <i class="ti ti-user-plus me-1"></i> Assign
+                      </button>
+                    </div>
+                    <div class="alert alert-danger d-none mt-3 mb-0" id="locStaffError" role="alert"></div>
+                  </div>
+                  <div class="table-responsive">
+                    <table class="table table-vcenter card-table">
+                      <thead>
+                        <tr>
+                          <th>Employee</th>
+                          <th>Role</th>
+                          <th>Assigned</th>
+                          <th class="w-1"></th>
+                        </tr>
+                      </thead>
+                      <tbody id="locStaffTableBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
           <!-- 5. WEBHOOK & CRYPTO LAB -->
           <section id="view-webhook" class="view-section">
             <div class="card">
@@ -578,5 +734,6 @@
     })();
   </script>
   <script src="js/bycap-tabler.js"></script>
+  <script src="js/business-locations.js"></script>
 </body>
 </html>
