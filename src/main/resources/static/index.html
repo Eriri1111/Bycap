@@ -121,7 +121,6 @@
             <button type="button" class="btn btn-outline-primary" id="tabShowRegister">Create Account</button>
           </div>
 
-          <!-- Sign In Form -->
           <form id="loginForm" autocomplete="off">
             <h2 class="h3 text-center mb-3">Sign In</h2>
             <div class="mb-3">
@@ -142,7 +141,6 @@
             </div>
           </form>
 
-          <!-- Create Account Form -->
           <form id="registerForm" class="d-none" autocomplete="off">
             <h2 class="h3 text-center mb-3">Register New User</h2>
             <div class="mb-3">
@@ -176,12 +174,10 @@
   <!-- ==================== MAIN DASHBOARD SHELL ==================== -->
   <div id="appShell" class="page d-none">
 
-    <!-- Left Floating Sidebar Toggle Tab -->
     <button id="floatingSidebarTab" class="btn btn-primary sidebar-toggle-tab" title="Toggle Sidebar">
       <i class="ti ti-layout-sidebar-left-expand fs-2" id="floatingTabIcon"></i>
     </button>
 
-    <!-- Collapsible Left Sidebar -->
     <aside class="navbar navbar-vertical navbar-expand-lg" id="leftSidebar">
       <div class="container-fluid">
         <h1 class="navbar-brand navbar-brand-autodark pt-3">
@@ -264,7 +260,6 @@
       </div>
     </aside>
 
-    <!-- Main Content Wrapper -->
     <div class="page-wrapper">
       <header class="navbar navbar-expand-md d-print-none border-bottom">
         <div class="container-xl">
@@ -293,7 +288,6 @@
 
           <!-- 1. EXECUTIVE DASHBOARD -->
           <section id="view-dashboard" class="view-section active">
-            <!-- Row 1: 5 KPIs -->
             <div class="row row-deck row-cards mb-3">
               <div class="col-sm-6 col-xl">
                 <div class="card">
@@ -337,7 +331,6 @@
               </div>
             </div>
 
-            <!-- Row 2: Channel Breakdown + Quick Tap Simulator -->
             <div class="row row-cards mb-3">
               <div class="col-lg-7">
                 <div class="card h-100">
@@ -403,7 +396,6 @@
               </div>
             </div>
 
-            <!-- Row 3: Location Cap Utilization + Operational Controls & Recent Activity -->
             <div class="row row-cards">
               <div class="col-lg-6">
                 <div class="card h-100">
@@ -454,6 +446,12 @@
                   <div class="card-body">
                     <form id="tablerPayForm" onsubmit="return false;">
                       <div class="mb-3">
+                        <label class="form-label">Debited Business Location</label>
+                        <select class="form-select" id="payLocationSelect">
+                          <option value="">Default Business Location</option>
+                        </select>
+                      </div>
+                      <div class="mb-3">
                         <label class="form-label">Customer Name</label>
                         <input type="text" class="form-control" id="payName" value="Demo Client" required>
                       </div>
@@ -466,7 +464,7 @@
                         <input type="number" class="form-control" id="payAmount" value="35000" min="1000" required>
                       </div>
                       <div class="mb-3">
-                        <label class="form-label">Payment Method</label>
+                        <label class="form-label">Payment Method / Origin</label>
                         <select class="form-select" id="payMethod">
                           <option value="NFC">NFC</option>
                           <option value="NEQUI">NEQUI</option>
@@ -507,13 +505,31 @@
           <section id="view-ledger" class="view-section">
             <div class="card">
               <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
-                <h3 class="card-title">Complete SQL Transaction Ledger</h3>
-                <div class="d-flex gap-2">
-                  <input type="text" id="ledgerSearch" class="form-control form-control-sm" placeholder="Search reference or customer...">
+                <h3 class="card-title mb-0">Complete SQL Transaction Ledger</h3>
+                <div class="d-flex flex-wrap gap-2">
+                  <input type="text" id="ledgerSearch" class="form-control form-control-sm" placeholder="Search ref, customer, business...">
                   <select id="ledgerStatusFilter" class="form-select form-select-sm">
                     <option value="ALL">All Statuses</option>
-                    <option value="APPROVED">APPROVED</option>
-                    <option value="DECLINED">DECLINED</option>
+                    <option value="APPROVED">APPROVED (Aprobados)</option>
+                    <option value="DECLINED">DECLINED (No aprobados)</option>
+                  </select>
+                  <select id="ledgerBusinessTypeFilter" class="form-select form-select-sm">
+                    <option value="ALL">All Business Types</option>
+                    <option value="STORE">Store (Local)</option>
+                    <option value="RESTAURANT">Restaurant (Restaurante)</option>
+                    <option value="GAS_STATION">Gas Station</option>
+                    <option value="SUPERMARKET">Supermarket</option>
+                    <option value="PHARMACY">Pharmacy</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                  <select id="ledgerMethodFilter" class="form-select form-select-sm">
+                    <option value="ALL">All Sources / Methods</option>
+                    <option value="NFC">NFC</option>
+                    <option value="NEQUI">NEQUI</option>
+                    <option value="CARD">CARD</option>
+                    <option value="PSE">PSE</option>
+                    <option value="DAVIPLATA">DAVIPLATA</option>
+                    <option value="NU_BANK">NU_BANK</option>
                   </select>
                 </div>
               </div>
@@ -523,7 +539,8 @@
                     <tr>
                       <th>Reference</th>
                       <th>Customer</th>
-                      <th>Method</th>
+                      <th>Debited Business</th>
+                      <th>Method / Source</th>
                       <th>Amount (COP)</th>
                       <th>Status</th>
                       <th>Gateway Tx ID</th>
@@ -682,7 +699,6 @@
               </div>
 
               <div class="col-lg-7">
-                <!-- 1. Merchant Bootstrap & Health Check -->
                 <div id="merchant-bootstrap-banner" class="card border-warning mb-3">
                   <div class="card-body py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
                     <div>
@@ -703,7 +719,6 @@
                   <div id="location-health-checklist" class="card-footer py-2 small d-none"></div>
                 </div>
 
-                <!-- Main Locations Table -->
                 <div class="card mb-3">
                   <div class="card-header">
                     <h3 class="card-title mb-0">Business Locations</h3>
@@ -751,7 +766,6 @@
                   </div>
                 </div>
 
-                <!-- 2. Staff-to-Location Assignment -->
                 <div class="card mb-3">
                   <div class="card-header">
                     <h3 class="card-title mb-0">Staff-to-Location Assignment</h3>
@@ -779,7 +793,6 @@
                   </div>
                 </div>
 
-                <!-- 3. POS & NFC Terminal Binding -->
                 <div class="card mb-3">
                   <div class="card-header">
                     <h3 class="card-title mb-0">POS &amp; NFC Terminal Binding</h3>
@@ -806,7 +819,6 @@
                   </div>
                 </div>
 
-                <!-- 4. Location Settlement & Daily Cap -->
                 <div class="card">
                   <div class="card-header d-flex justify-content-between align-items-center">
                     <h3 class="card-title mb-0">Location Settlement &amp; Daily Cap</h3>
