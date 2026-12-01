@@ -236,10 +236,91 @@ function switchAuthTab(mode) {
 tabShowLogin?.addEventListener('click', () => switchAuthTab('login'));
 tabShowRegister?.addEventListener('click', () => switchAuthTab('register'));
 
+function getUserStorageKey(username) {
+  return `bycap_user_state_${String(username || 'guest').toLowerCase()}`;
+}
+
+function createEmptyUserState() {
+  return {
+    merchantInitialized: false,
+    merchantName: 'New Merchant Workspace',
+    locations: [],
+    assignments: [],
+    posBindings: [],
+    caps: {},
+    channelExtra: {},
+    txMeta: {},
+    localTransactions: []
+  };
+}
+
+function loadCurrentUserState(username) {
+  const key = getUserStorageKey(username);
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return { ...createEmptyUserState(), ...JSON.parse(raw) };
+  } catch (e) {}
+
+  // Si es la cuenta principal y aún no tiene clave propia, migra los datos actuales
+  if (String(username).toLowerCase() === BASE_USER.username.toLowerCase()) {
+    const migrated = {
+      ...createEmptyUserState(),
+      ...loadLocState(),
+      channelExtra: loadChannelExtra(),
+      txMeta: loadTxMetaMap()
+    };
+    saveCurrentUserState(username, migrated);
+    return migrated;
+  }
+
+  const fresh = createEmptyUserState();
+  saveCurrentUserState(username, fresh);
+  return fresh;
+}
+
+function saveCurrentUserState(username, state = null) {
+  const activeUser = username || sessionStorage.getItem('bycap_auth_user') || BASE_USER.username;
+  const payload = state || {
+    merchantInitialized: locState.merchantInitialized,
+    merchantName: locState.merchantName,
+    locations: locState.locations,
+    assignments: locState.assignments,
+    posBindings: locState.posBindings,
+    caps: locState.caps,
+    channelExtra: loadChannelExtra(),
+    txMeta: loadTxMetaMap(),
+    localTransactions: cachedTransactions
+  };
+  try {
+    localStorage.setItem(getUserStorageKey(activeUser), JSON.stringify(payload));
+  } catch (e) {}
+}
+
 function openDashboard(username, welcomeSpeech = null) {
   sessionStorage.setItem('bycap_auth_user', username);
   const userLabel = document.getElementById('activeUserLabel');
   if (userLabel) userLabel.textContent = username;
+
+  const isBaseUser = String(username).toLowerCase() === BASE_USER.username.toLowerCase();
+  const uState = loadCurrentUserState(username);
+
+  locState = {
+    merchantInitialized: uState.merchantInitialized,
+    merchantName: uState.merchantName,
+    locations: uState.locations || [],
+    assignments: uState.assignments || [],
+    posBindings: uState.posBindings || [],
+    caps: uState.caps || {}
+  };
+  saveLocState(locState);
+  saveChannelExtra(uState.channelExtra || {});
+  localStorage.setItem(TX_META_STORAGE_KEY, JSON.stringify(uState.txMeta || {}));
+  cachedTransactions = isBaseUser ? cachedTransactions : (uState.localTransactions || []);
+
+  const auditList = document.getElementById('auditLogList');
+  if (auditList && !isBaseUser) {
+    auditList.innerHTML = `<li class="list-group-item text-secondary small">New workspace started for ${escapeHtml(username)}.</li>`;
+  }
 
   if (loginScreen) loginScreen.classList.add('d-none');
   if (appShell) appShell.classList.remove('d-none');
@@ -492,7 +573,13 @@ async function loadAllData() {
         : '● H2 Embedded Connected';
     }
 
-    cachedTransactions = Array.isArray(txs) ? txs : [];
+    const activeUser = sessionStorage.getItem('bycap_auth_user') || BASE_USER.username;
+    const isBaseUser = String(activeUser).toLowerCase() === BASE_USER.username.toLowerCase();
+    const uState = loadCurrentUserState(activeUser);
+
+    cachedTransactions = isBaseUser
+      ? (Array.isArray(txs) ? txs : [])
+      : (Array.isArray(uState.localTransactions) ? uState.localTransactions : []);
     latestMetrics = metrics;
     latestEmployeesCount = Array.isArray(emps) ? emps.length : 0;
 
@@ -634,7 +721,15 @@ async function submitPayment({ customerName, customerEmail, amountCop, paymentMe
   const backendMethod = ['NFC', 'CARD', 'PSE', 'NEQUI'].includes(paymentMethodCode)
     ? paymentMethodCode
     : 'NFC';
-
+const activeUser = sessionStorage.getItem('bycap_auth_user') || BASE_USER.username;
+    if (String(activeUser).toLowerCase() !== BASE_USER.username.toLowerCase() && res.ok) {
+      const uState = loadCurrentUserState(activeUser);
+      uState.localTransactions = [data, ...(uState.localTransactions || [])];
+      saveCurrentUserState(activeUser, uState);
+      cachedTransactions = uState.localTransactions;
+      renderTransactionsTable();
+      renderDashboardExtras();
+    }
   try {
     const res = await fetch(`${API}/transactions`, {
       method: 'POST',
@@ -658,7 +753,6 @@ async function submitPayment({ customerName, customerEmail, amountCop, paymentMe
     };
   }
 }
-
 function findLocationByIdOrFallback(locationId) {
   if (!Array.isArray(locState.locations) || locState.locations.length === 0) return null;
   const found = locState.locations.find((l) => String(l.id) === String(locationId));
