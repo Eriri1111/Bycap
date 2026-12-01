@@ -11,5 +11,4 @@ import jakarta.validation.constraints.NotNull;
 public record ChangeLocationStatusDTO(
         @NotNull(message = "El estado del local es obligatorio.")
         LocationStatus status
-) {
-}
+) {}
