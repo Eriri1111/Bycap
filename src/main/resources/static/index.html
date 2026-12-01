@@ -317,7 +317,7 @@
                 <div class="card">
                   <div class="card-header"><h3 class="card-title">New Payment Authorization</h3></div>
                   <div class="card-body">
-                    <form id="tablerPayForm">
+                    <form id="tablerPayForm" onsubmit="return false;">
                       <div class="mb-3">
                         <label class="form-label">Customer Name</label>
                         <input type="text" class="form-control" id="payName" value="Demo Client" required>
@@ -401,7 +401,7 @@
                 <div class="card">
                   <div class="card-header"><h3 class="card-title">Register Merchant Employee</h3></div>
                   <div class="card-body">
-                    <form id="employeeForm">
+                    <form id="employeeForm" onsubmit="return false;">
                       <div class="mb-3">
                         <label class="form-label">Full Name</label>
                         <input type="text" class="form-control" id="empName" placeholder="e.g., Carolina Araujo" required>
@@ -503,9 +503,9 @@
                           <select id="loc-type" class="form-select">
                             <option value="STORE">Store</option>
                             <option value="RESTAURANT">Restaurant</option>
-                            <option value="SERVICE">Service</option>
-                            <option value="SUPERMARKET">Supermarket / Retail</option>
-                            <option value="PHARMACY">Pharmacy &amp; Health</option>
+                            <option value="GAS_STATION">Gas Station</option>
+                            <option value="SUPERMARKET">Supermarket</option>
+                            <option value="PHARMACY">Pharmacy</option>
                             <option value="OTHER">Other</option>
                           </select>
                         </div>
@@ -552,7 +552,7 @@
                     </div>
                     <div class="d-flex gap-2">
                       <button type="button" id="btn-init-demo-merchant" class="btn btn-sm btn-warning text-dark fw-semibold">
-                        Initialize Demo Merchant (Valledupar)
+                        Sync DB Locations
                       </button>
                       <button type="button" id="btn-run-health-check" class="btn btn-sm btn-outline-info">
                         Run Health Check
@@ -577,9 +577,9 @@
                           <option value="ALL">All types</option>
                           <option value="STORE">Store</option>
                           <option value="RESTAURANT">Restaurant</option>
-                          <option value="SERVICE">Service</option>
-                          <option value="SUPERMARKET">Supermarket / Retail</option>
-                          <option value="PHARMACY">Pharmacy &amp; Health</option>
+                          <option value="GAS_STATION">Gas Station</option>
+                          <option value="SUPERMARKET">Supermarket</option>
+                          <option value="PHARMACY">Pharmacy</option>
                           <option value="OTHER">Other</option>
                         </select>
                       </div>

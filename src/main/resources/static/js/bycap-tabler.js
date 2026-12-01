@@ -1,8 +1,18 @@
 const API = '/api';
+const DEFAULT_MERCHANT_ID = '11111111-1111-1111-1111-111111111111';
 
 const REGISTERED_CREDENTIALS = {
   username: 'AlfonsoAraujo15',
   password: 'Araujo15'
+};
+
+const BUSINESS_TYPE_LABELS = {
+  STORE: 'Store',
+  RESTAURANT: 'Restaurant',
+  GAS_STATION: 'Gas Station',
+  SUPERMARKET: 'Supermarket',
+  PHARMACY: 'Pharmacy',
+  OTHER: 'Other'
 };
 
 let cachedTransactions = [];
@@ -14,6 +24,22 @@ if (window.location.search) {
 const fmtCop = (cents) =>
   new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })
     .format((cents || 0) / 100);
+
+function formatCop(amount = 0) {
+  return new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0
+  }).format(Number(amount || 0));
+}
+
+function escapeHtml(str = '') {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
 
 function appendAuditLog(message) {
   const list = document.getElementById('auditLogList');
@@ -304,20 +330,13 @@ document.getElementById('btnSendWebhook').addEventListener('click', async () => 
   appendAuditLog(`Dispatched webhook for ${reference || 'N/A'}.`);
 });
 
-document.getElementById('btnSyncAll').addEventListener('click', loadAllData);
+document.getElementById('btnSyncAll').addEventListener('click', async () => {
+  await loadAllData();
+  await syncLocationsFromDb();
+});
 
-// ==================== BYCAP BUSINESS LOCATIONS (4 MODULES + 6 TYPES) ====================
-const DEFAULT_MERCHANT_ID = '11111111-1111-1111-1111-111111111111';
+// ==================== BYCAP BUSINESS LOCATIONS (DB + 4 MODULES + 6 TYPES) ====================
 const LOC_STORAGE_KEY = 'bycap_loc_state_v1';
-
-const BUSINESS_TYPE_LABELS = {
-  STORE: 'Store',
-  RESTAURANT: 'Restaurant',
-  SERVICE: 'Service',
-  SUPERMARKET: 'Supermarket / Retail',
-  PHARMACY: 'Pharmacy & Health',
-  OTHER: 'Other'
-};
 
 function loadLocState() {
   try {
@@ -340,66 +359,63 @@ function saveLocState(state) {
 
 let locState = loadLocState();
 
-function escapeHtml(str = '') {
-  return String(str)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
-
-function formatCop(amount = 0) {
-  return new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0
-  }).format(Number(amount || 0));
-}
-
 function renderMerchantBanner() {
   const titleEl = document.getElementById('merchant-status-title');
   const descEl = document.getElementById('merchant-status-desc');
   const bannerEl = document.getElementById('merchant-bootstrap-banner');
   if (!titleEl || !descEl || !bannerEl) return;
 
-  if (locState.merchantInitialized) {
+  if (locState.merchantInitialized || locState.locations.length > 0) {
     bannerEl.classList.remove('border-warning');
     bannerEl.classList.add('border-success');
     titleEl.className = 'fw-bold text-success';
     titleEl.textContent = `Merchant Active: ${locState.merchantName}`;
-    descEl.innerHTML = `Merchant ID <code>${DEFAULT_MERCHANT_ID}</code> ready for location &amp; POS operations.`;
+    descEl.innerHTML = `Synced with H2 DB for merchant <code>${DEFAULT_MERCHANT_ID}</code> (${locState.locations.length} locations).`;
   } else {
     bannerEl.classList.remove('border-success');
     bannerEl.classList.add('border-warning');
     titleEl.className = 'fw-bold text-yellow';
-    titleEl.textContent = 'Merchant Missing in Local Environment';
-    descEl.innerHTML = `Merchant <code>${DEFAULT_MERCHANT_ID}</code> is not initialized yet. Click <b>Initialize Demo Merchant</b> to unlock locations.`;
+    titleEl.textContent = 'Merchant Bootstrap & Health Check';
+    descEl.innerHTML = `Merchant ID <code>${DEFAULT_MERCHANT_ID}</code>. Click <b>Sync DB Locations</b> to load from database.`;
   }
 }
 
-async function initDemoMerchant() {
+async function syncLocationsFromDb() {
   try {
-    await fetch('/api/merchants/seed', { method: 'POST' }).catch(() => null);
-  } catch (e) {}
+    const res = await fetch(`${API}/merchants/${DEFAULT_MERCHANT_ID}/locations`);
+    if (!res.ok) return false;
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return false;
 
-  locState.merchantInitialized = true;
-  if (locState.locations.length === 0) {
-    locState.locations.push({
-      id: 'LOC-VDP-01',
-      name: 'Sede Principal Valledupar',
-      code: 'VDP-001',
-      type: 'STORE',
-      address: 'Carrera 9 #15-40',
-      city: 'Valledupar',
-      department: 'Cesar',
-      status: 'ACTIVE',
-      processedToday: 1450000
+    locState.merchantInitialized = true;
+    const prevById = new Map((locState.locations || []).map(x => [String(x.id), x]));
+
+    locState.locations = rows.map((r, idx) => {
+      const id = String(r.id || r.code || `LOC-${idx + 1}`);
+      const prev = prevById.get(id);
+      return {
+        id,
+        name: r.name,
+        code: r.code,
+        type: r.businessType || r.type || 'OTHER',
+        address: r.address || '',
+        city: r.city || 'Valledupar',
+        department: r.department || 'Cesar',
+        status: r.status || 'ACTIVE',
+        processedToday: prev ? prev.processedToday : (r.status === 'ACTIVE' ? 1250000 : 0)
+      };
     });
-    locState.caps['LOC-VDP-01'] = 5000000;
+
+    locState.locations.forEach((l) => {
+      if (!locState.caps[l.id]) locState.caps[l.id] = 5000000;
+    });
+
+    saveLocState(locState);
+    renderAllLocationViews();
+    return true;
+  } catch (err) {
+    return false;
   }
-  saveLocState(locState);
-  renderAllLocationViews();
-  appendAuditLog(`Initialized merchant ${DEFAULT_MERCHANT_ID} and default location.`);
 }
 
 function runLocationHealthCheck() {
@@ -407,19 +423,14 @@ function runLocationHealthCheck() {
   if (!box) return;
   box.classList.remove('d-none');
 
-  if (!locState.merchantInitialized) {
-    box.innerHTML = `<span class="text-danger">✖ Missing Merchant (${DEFAULT_MERCHANT_ID}). Initialize merchant first.</span>`;
-    return;
-  }
-
   if (locState.locations.length === 0) {
-    box.innerHTML = `<span class="text-warning">⚠ Merchant is active, but there are no business locations registered yet.</span>`;
+    box.innerHTML = `<span class="text-warning">⚠ No business locations loaded yet. Click <b>Sync DB Locations</b>.</span>`;
     return;
   }
 
   const items = locState.locations.map((loc) => {
-    const staffCount = locState.assignments.filter((a) => a.locationId === loc.id).length;
-    const posCount = locState.posBindings.filter((p) => p.locationId === loc.id).length;
+    const staffCount = locState.assignments.filter((a) => String(a.locationId) === String(loc.id)).length;
+    const posCount = locState.posBindings.filter((p) => String(p.locationId) === String(loc.id)).length;
     const ready = loc.status === 'ACTIVE' && staffCount > 0 && posCount > 0;
     const badge = ready
       ? `<span class="badge bg-green-lt text-success">READY FOR NFC</span>`
@@ -434,19 +445,18 @@ function runLocationHealthCheck() {
 
 function populateLocationSelects() {
   const selects = ['assign-location-id', 'pos-location-id', 'cap-location-id'];
-  const activeOrAll = locState.locations;
   selects.forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     const prev = el.value;
-    if (activeOrAll.length === 0) {
+    if (locState.locations.length === 0) {
       el.innerHTML = `<option value="">No locations available</option>`;
       return;
     }
-    el.innerHTML = activeOrAll
+    el.innerHTML = locState.locations
       .map((l) => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)} (${escapeHtml(l.status)})</option>`)
       .join('');
-    if (prev && activeOrAll.some((l) => l.id === prev)) {
+    if (prev && locState.locations.some((l) => String(l.id) === String(prev))) {
       el.value = prev;
     }
   });
@@ -465,16 +475,11 @@ function renderLocationsTable() {
   document.getElementById('loc-kpi-inactive').textContent = locState.locations.filter((l) => l.status === 'INACTIVE').length;
   document.getElementById('loc-kpi-closed').textContent = locState.locations.filter((l) => l.status === 'CLOSED').length;
 
-  if (!locState.merchantInitialized && locState.locations.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="text-center text-danger py-3">No existe un comercio con el id ${DEFAULT_MERCHANT_ID}.</td></tr>`;
-    return;
-  }
-
   const filtered = locState.locations.filter((l) => {
     const matchText =
       !q ||
-      l.name.toLowerCase().includes(q) ||
-      l.code.toLowerCase().includes(q) ||
+      (l.name || '').toLowerCase().includes(q) ||
+      (l.code || '').toLowerCase().includes(q) ||
       (l.city || '').toLowerCase().includes(q);
     const matchType = typeFilter === 'ALL' || l.type === typeFilter;
     const matchStatus = statusFilter === 'ALL' || l.status === statusFilter;
@@ -514,20 +519,33 @@ function renderLocationsTable() {
     .join('');
 }
 
-window.cycleLocationStatus = function (id) {
-  const loc = locState.locations.find((x) => x.id === id);
+async function patchLocationStatus(id, newStatus) {
+  try {
+    await fetch(`${API}/locations/${id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: newStatus })
+    });
+  } catch (e) {}
+}
+
+window.cycleLocationStatus = async function (id) {
+  const loc = locState.locations.find((x) => String(x.id) === String(id));
   if (!loc || loc.status === 'CLOSED') return;
-  loc.status = loc.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+  const nextStatus = loc.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+  loc.status = nextStatus;
   saveLocState(locState);
   renderAllLocationViews();
+  await patchLocationStatus(id, nextStatus);
 };
 
-window.closeLocation = function (id) {
-  const loc = locState.locations.find((x) => x.id === id);
+window.closeLocation = async function (id) {
+  const loc = locState.locations.find((x) => String(x.id) === String(id));
   if (!loc) return;
   loc.status = 'CLOSED';
   saveLocState(locState);
   renderAllLocationViews();
+  await patchLocationStatus(id, 'CLOSED');
 };
 
 function renderAssignments() {
@@ -539,7 +557,7 @@ function renderAssignments() {
   }
   container.innerHTML = locState.assignments
     .map((a, idx) => {
-      const loc = locState.locations.find((l) => l.id === a.locationId);
+      const loc = locState.locations.find((l) => String(l.id) === String(a.locationId));
       return `<div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle">
         <span><b>${escapeHtml(a.staffName)}</b> <span class="badge bg-azure-lt text-primary">${escapeHtml(a.role)}</span> → ${escapeHtml(loc ? loc.name : a.locationId)}</span>
         <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="removeAssignment(${idx})">Remove</button>
@@ -563,7 +581,7 @@ function renderPosBindings() {
   }
   container.innerHTML = locState.posBindings
     .map((p, idx) => {
-      const loc = locState.locations.find((l) => l.id === p.locationId);
+      const loc = locState.locations.find((l) => String(l.id) === String(p.locationId));
       const isLocClosed = !loc || loc.status !== 'ACTIVE';
       const statusBadge = isLocClosed
         ? `<span class="badge bg-red-lt text-danger">BLOCKED (Location ${loc ? loc.status : 'Missing'})</span>`
@@ -589,7 +607,7 @@ function renderSettlementCapPanel() {
   if (!panel || !selectEl) return;
 
   const locId = selectEl.value;
-  const loc = locState.locations.find((l) => l.id === locId);
+  const loc = locState.locations.find((l) => String(l.id) === String(locId));
   if (!loc) {
     panel.innerHTML = `<div class="text-secondary">Select a location to monitor daily settlement caps.</div>`;
     return;
@@ -623,123 +641,150 @@ function renderAllLocationViews() {
 }
 
 function initBusinessLocationsModule() {
-  if (window.__bycapLocBound) {
-    renderAllLocationViews();
-    return;
-  }
-  window.__bycapLocBound = true;
+  if (!window.__bycapLocBound) {
+    window.__bycapLocBound = true;
 
-  document.getElementById('btn-init-demo-merchant')?.addEventListener('click', initDemoMerchant);
-  document.getElementById('btn-run-health-check')?.addEventListener('click', runLocationHealthCheck);
+    document.getElementById('btn-init-demo-merchant')?.addEventListener('click', syncLocationsFromDb);
+    document.getElementById('btn-run-health-check')?.addEventListener('click', runLocationHealthCheck);
 
-  document.getElementById('form-register-location')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
+    document.getElementById('form-register-location')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
 
-    if (!locState.merchantInitialized) {
-      locState.merchantInitialized = true;
-    }
-    const name = document.getElementById('loc-name').value.trim();
-    const code = document.getElementById('loc-code').value.trim().toUpperCase();
-    const type = document.getElementById('loc-type').value;
-    const address = document.getElementById('loc-address').value.trim();
-    const city = document.getElementById('loc-city').value.trim();
-    const department = document.getElementById('loc-department').value.trim();
-    if (!name || !code) return;
+      const name = document.getElementById('loc-name').value.trim();
+      const code = document.getElementById('loc-code').value.trim().toUpperCase();
+      const businessType = document.getElementById('loc-type').value;
+      const address = document.getElementById('loc-address').value.trim();
+      const city = document.getElementById('loc-city').value.trim() || 'Valledupar';
+      const department = document.getElementById('loc-department').value.trim() || 'Cesar';
+      const phone = document.getElementById('loc-phone')?.value.trim() || null;
+      const email = document.getElementById('loc-email')?.value.trim() || null;
+      if (!name || !code) return;
 
-    const id = `${code}-${Date.now().toString().slice(-4)}`;
-    locState.locations.push({
-      id,
-      name,
-      code,
-      type,
-      address,
-      city,
-      department,
-      status: 'ACTIVE',
-      processedToday: 0
+      const payload = {
+        name,
+        code,
+        businessType,
+        address,
+        city,
+        department,
+        country: 'Colombia',
+        phone,
+        email
+      };
+
+      try {
+        const res = await fetch(`${API}/merchants/${DEFAULT_MERCHANT_ID}/locations`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (res.ok) {
+          e.target.reset();
+          document.getElementById('loc-city').value = 'Valledupar';
+          document.getElementById('loc-department').value = 'Cesar';
+          await syncLocationsFromDb();
+          appendAuditLog(`Saved location ${name} (${code}) to DB.`);
+          return;
+        }
+      } catch (err) {}
+
+      const id = `${code}-${Date.now().toString().slice(-4)}`;
+      locState.locations.push({
+        id,
+        name,
+        code,
+        type: businessType,
+        address,
+        city,
+        department,
+        status: 'ACTIVE',
+        processedToday: 0
+      });
+      locState.caps[id] = 5000000;
+      saveLocState(locState);
+      renderAllLocationViews();
     });
-    locState.caps[id] = 5000000;
-    saveLocState(locState);
-    e.target.reset();
-    document.getElementById('loc-city').value = 'Valledupar';
-    document.getElementById('loc-department').value = 'Cesar';
-    renderAllLocationViews();
-    appendAuditLog(`Registered location ${name} (${code}).`);
-  });
 
-  ['loc-search', 'loc-filter-type', 'loc-filter-status'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('input', renderLocationsTable);
-    document.getElementById(id)?.addEventListener('change', renderLocationsTable);
-  });
+    ['loc-search', 'loc-filter-type', 'loc-filter-status'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', renderLocationsTable);
+      document.getElementById(id)?.addEventListener('change', renderLocationsTable);
+    });
 
-  document.getElementById('form-assign-staff')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
+    document.getElementById('form-assign-staff')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
 
-    const locationId = document.getElementById('assign-location-id').value;
-    const staffName = document.getElementById('assign-staff-name').value.trim();
-    const role = document.getElementById('assign-staff-role').value;
-    const loc = locState.locations.find((l) => l.id === locationId);
-    if (!loc) return;
-    if (loc.status === 'CLOSED') {
-      alert('No se puede asignar personal a una sede en estado CLOSED.');
-      return;
-    }
-    const exists = locState.assignments.some(
-      (a) => a.locationId === locationId && a.staffName.toLowerCase() === staffName.toLowerCase()
-    );
-    if (exists) {
-      alert('Ese empleado ya está asignado a esta sede.');
-      return;
-    }
-    locState.assignments.push({ locationId, staffName, role });
-    saveLocState(locState);
-    document.getElementById('assign-staff-name').value = '';
-    renderAssignments();
-  });
+      const locationId = document.getElementById('assign-location-id').value;
+      const staffName = document.getElementById('assign-staff-name').value.trim();
+      const role = document.getElementById('assign-staff-role').value;
+      const loc = locState.locations.find((l) => String(l.id) === String(locationId));
+      if (!loc) return;
+      if (loc.status === 'CLOSED') {
+        alert('No se puede asignar personal a una sede en estado CLOSED.');
+        return;
+      }
+      const exists = locState.assignments.some(
+        (a) => String(a.locationId) === String(locationId) && a.staffName.toLowerCase() === staffName.toLowerCase()
+      );
+      if (exists) {
+        alert('Ese empleado ya está asignado a esta sede.');
+        return;
+      }
+      locState.assignments.push({ locationId, staffName, role });
+      saveLocState(locState);
+      document.getElementById('assign-staff-name').value = '';
+      renderAssignments();
+    });
 
-  document.getElementById('form-bind-pos')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
+    document.getElementById('form-bind-pos')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
 
-    const locationId = document.getElementById('pos-location-id').value;
-    const terminalCode = document.getElementById('pos-terminal-code').value.trim().toUpperCase();
-    const protocol = document.getElementById('pos-protocol').value;
-    if (!locationId || !terminalCode) return;
+      const locationId = document.getElementById('pos-location-id').value;
+      const terminalCode = document.getElementById('pos-terminal-code').value.trim().toUpperCase();
+      const protocol = document.getElementById('pos-protocol').value;
+      if (!locationId || !terminalCode) return;
 
-    const existingIdx = locState.posBindings.findIndex((p) => p.terminalCode === terminalCode);
-    if (existingIdx >= 0) {
-      locState.posBindings[existingIdx] = { locationId, terminalCode, protocol };
-    } else {
-      locState.posBindings.push({ locationId, terminalCode, protocol });
-    }
-    saveLocState(locState);
-    document.getElementById('pos-terminal-code').value = '';
-    renderPosBindings();
-  });
+      const existingIdx = locState.posBindings.findIndex((p) => p.terminalCode === terminalCode);
+      if (existingIdx >= 0) {
+        locState.posBindings[existingIdx] = { locationId, terminalCode, protocol };
+      } else {
+        locState.posBindings.push({ locationId, terminalCode, protocol });
+      }
+      saveLocState(locState);
+      document.getElementById('pos-terminal-code').value = '';
+      renderPosBindings();
+    });
 
-  document.getElementById('cap-location-id')?.addEventListener('change', renderSettlementCapPanel);
-  document.getElementById('btn-save-cap')?.addEventListener('click', () => {
-    const locId = document.getElementById('cap-location-id').value;
-    const val = Number(document.getElementById('cap-amount-input').value || 0);
-    if (!locId || val <= 0) return;
-    locState.caps[locId] = val;
-    saveLocState(locState);
-    renderSettlementCapPanel();
-  });
+    document.getElementById('cap-location-id')?.addEventListener('change', renderSettlementCapPanel);
+    document.getElementById('btn-save-cap')?.addEventListener('click', () => {
+      const locId = document.getElementById('cap-location-id').value;
+      const val = Number(document.getElementById('cap-amount-input').value || 0);
+      if (!locId || val <= 0) return;
+      locState.caps[locId] = val;
+      saveLocState(locState);
+      renderSettlementCapPanel();
+    });
 
-  document.getElementById('btn-close-location-batch')?.addEventListener('click', () => {
-    const locId = document.getElementById('cap-location-id').value;
-    const loc = locState.locations.find((l) => l.id === locId);
-    if (!loc) return;
-    alert(`Corte de caja generado para ${loc.name}: ${formatCop(loc.processedToday || 0)}. Reiniciando acumulado diario a $0.`);
-    loc.processedToday = 0;
-    saveLocState(locState);
-    renderSettlementCapPanel();
-  });
+    document.getElementById('btn-close-location-batch')?.addEventListener('click', () => {
+      const locId = document.getElementById('cap-location-id').value;
+      const loc = locState.locations.find((l) => String(l.id) === String(locId));
+      if (!loc) return;
+      alert(`Corte de caja generado para ${loc.name}: ${formatCop(loc.processedToday || 0)}. Reiniciando acumulado diario a $0.`);
+      loc.processedToday = 0;
+      saveLocState(locState);
+      renderSettlementCapPanel();
+    });
+  }
 
   renderAllLocationViews();
+  syncLocationsFromDb();
 }
 
-document.addEventListener('DOMContentLoaded', initBusinessLocationsModule);
+document.addEventListener('DOMContentLoaded', () => {
+  if (appShell && !appShell.classList.contains('d-none')) {
+    initBusinessLocationsModule();
+  }
+});

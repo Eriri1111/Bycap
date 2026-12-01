@@ -3,11 +3,16 @@ package com.bycap.gateway.config;
 import com.bycap.gateway.dto.CreateBusinessLocationDTO;
 import com.bycap.gateway.model.BusinessType;
 import com.bycap.gateway.model.LocationStatus;
+import com.bycap.gateway.model.MerchantStatus;
 import com.bycap.gateway.service.BusinessLocationService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -17,9 +22,15 @@ public class BusinessLocationSeeder {
     public static final UUID DEFAULT_MERCHANT_ID =
             UUID.fromString("11111111-1111-1111-1111-111111111111");
 
+    @PersistenceContext
+    private EntityManager entityManager;
+
     @Bean
+    @Transactional
     CommandLineRunner seedBusinessLocations(BusinessLocationService locationService) {
         return args -> {
+            ensureDefaultMerchantExists();
+
             var existing = locationService.listByMerchant(DEFAULT_MERCHANT_ID, null, null);
             if (existing != null && !existing.isEmpty()) {
                 return;
@@ -80,5 +91,30 @@ public class BusinessLocationSeeder {
                 }
             }
         };
+    }
+
+    private void ensureDefaultMerchantExists() {
+        Long count = entityManager.createQuery(
+                "SELECT COUNT(m) FROM Merchant m WHERE m.id = :id", Long.class)
+                .setParameter("id", DEFAULT_MERCHANT_ID)
+                .getSingleResult();
+
+        if (count == null || count == 0L) {
+            LocalDateTime now = LocalDateTime.now();
+            entityManager.createNativeQuery(
+                    "INSERT INTO merchants (id, legal_name, commercial_name, tax_id, email, phone, status, created_at, updated_at) " +
+                    "VALUES (:id, :legalName, :commercialName, :taxId, :email, :phone, :status, :createdAt, :updatedAt)")
+                    .setParameter("id", DEFAULT_MERCHANT_ID)
+                    .setParameter("legalName", "Bycap Comercial S.A.S.")
+                    .setParameter("commercialName", "Bycap Flagship Store Valledupar")
+                    .setParameter("taxId", "901888111-1")
+                    .setParameter("email", "contacto@bycap.co")
+                    .setParameter("phone", "+57 300 000 0000")
+                    .setParameter("status", MerchantStatus.ACTIVE.name())
+                    .setParameter("createdAt", now)
+                    .setParameter("updatedAt", now)
+                    .executeUpdate();
+            entityManager.flush();
+        }
     }
 }

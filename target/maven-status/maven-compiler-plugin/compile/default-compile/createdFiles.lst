@@ -32,6 +32,7 @@ com\bycap\gateway\exception\InvalidEmployeeLocationAssignmentException.class
 com\bycap\gateway\model\Transaction.class
 com\bycap\gateway\service\EmployeeLocationService.class
 com\bycap\gateway\service\WompiPseBankStrategy.class
+com\bycap\gateway\config\BusinessLocationSeeder$1SeedLocation.class
 com\bycap\gateway\service\WompiCreditCardStrategy.class
 com\bycap\gateway\service\ProcessPaymentService.class
 com\bycap\gateway\exception\DuplicateEmployeeException.class
@@ -45,6 +46,7 @@ com\bycap\gateway\controller\BusinessLocationController.class
 com\bycap\gateway\dao\EmployeeLocationRepository.class
 com\bycap\gateway\BycapGatewayApplication.class
 com\bycap\gateway\exception\DuplicateLocationCodeException.class
+com\bycap\gateway\config\BusinessLocationSeeder.class
 com\bycap\gateway\dao\EmployeeRepository.class
 com\bycap\gateway\dto\CreateBusinessLocationDTO.class
 com\bycap\gateway\dto\RegisterEmployeeDTO.class
