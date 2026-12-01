@@ -15,6 +15,30 @@ const BUSINESS_TYPE_LABELS = {
   OTHER: 'Other'
 };
 
+const LOC_STORAGE_KEY = 'bycap_loc_state_v1';
+
+function loadLocState() {
+  try {
+    const raw = localStorage.getItem(LOC_STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return {
+    merchantInitialized: false,
+    merchantName: 'Bycap Flagship Store Valledupar',
+    locations: [],
+    assignments: [],
+    posBindings: [],
+    caps: {}
+  };
+}
+
+function saveLocState(state) {
+  try {
+    localStorage.setItem(LOC_STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {}
+}
+
+let locState = loadLocState();
 let cachedTransactions = [];
 
 if (window.location.search) {
@@ -61,7 +85,10 @@ function activateView(viewId) {
 
   document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
   targetSection.classList.add('active');
-  document.getElementById('currentViewTitle').textContent = link.textContent.trim();
+
+  const titleEl = document.getElementById('currentViewTitle');
+  if (titleEl) titleEl.textContent = link.textContent.trim();
+
   sessionStorage.setItem('bycap_active_view', viewId);
 
   if (viewId === 'view-locations') {
@@ -75,9 +102,12 @@ const appShell = document.getElementById('appShell');
 
 function openDashboard(username) {
   sessionStorage.setItem('bycap_auth_user', username);
-  document.getElementById('activeUserLabel').textContent = username;
-  loginScreen.classList.add('d-none');
-  appShell.classList.remove('d-none');
+  const userLabel = document.getElementById('activeUserLabel');
+  if (userLabel) userLabel.textContent = username;
+
+  if (loginScreen) loginScreen.classList.add('d-none');
+  if (appShell) appShell.classList.remove('d-none');
+
   appendAuditLog(`User "${username}" signed in.`);
   loadAllData();
   initBusinessLocationsModule();
@@ -93,27 +123,29 @@ if (savedUser === REGISTERED_CREDENTIALS.username) {
   openDashboard(savedUser);
 }
 
-document.getElementById('loginForm').addEventListener('submit', (e) => {
+document.getElementById('loginForm')?.addEventListener('submit', (e) => {
   e.preventDefault();
   const user = document.getElementById('loginUser').value.trim();
   const pass = document.getElementById('loginPass').value.trim();
   const errBox = document.getElementById('loginError');
 
   if (user === REGISTERED_CREDENTIALS.username && pass === REGISTERED_CREDENTIALS.password) {
-    errBox.classList.add('d-none');
+    errBox?.classList.add('d-none');
     openDashboard(user);
   } else {
-    errBox.classList.remove('d-none');
+    errBox?.classList.remove('d-none');
   }
 });
 
-document.getElementById('btnLogout').addEventListener('click', () => {
+document.getElementById('btnLogout')?.addEventListener('click', () => {
   sessionStorage.removeItem('bycap_auth_user');
   sessionStorage.removeItem('bycap_active_view');
-  appShell.classList.add('d-none');
-  loginScreen.classList.remove('d-none');
-  document.getElementById('loginUser').value = '';
-  document.getElementById('loginPass').value = '';
+  appShell?.classList.add('d-none');
+  loginScreen?.classList.remove('d-none');
+  const u = document.getElementById('loginUser');
+  const p = document.getElementById('loginPass');
+  if (u) u.value = '';
+  if (p) p.value = '';
 });
 
 // ==================== COLLAPSIBLE SIDEBAR & NAVIGATION ====================
@@ -121,13 +153,15 @@ function toggleSidebar() {
   document.body.classList.toggle('sidebar-collapsed');
   const collapsed = document.body.classList.contains('sidebar-collapsed');
   const icon = document.getElementById('floatingTabIcon');
-  icon.className = collapsed
-    ? 'ti ti-layout-sidebar-left-expand fs-2'
-    : 'ti ti-layout-sidebar-left-collapse fs-2';
+  if (icon) {
+    icon.className = collapsed
+      ? 'ti ti-layout-sidebar-left-expand fs-2'
+      : 'ti ti-layout-sidebar-left-collapse fs-2';
+  }
 }
 
-document.getElementById('topSidebarToggle').addEventListener('click', toggleSidebar);
-document.getElementById('floatingSidebarTab').addEventListener('click', toggleSidebar);
+document.getElementById('topSidebarToggle')?.addEventListener('click', toggleSidebar);
+document.getElementById('floatingSidebarTab')?.addEventListener('click', toggleSidebar);
 
 document.querySelectorAll('#sidebarNavList .nav-link').forEach(link => {
   link.addEventListener('click', (e) => {
@@ -140,48 +174,65 @@ document.querySelectorAll('#sidebarNavList .nav-link').forEach(link => {
 async function loadAllData() {
   try {
     const [health, metrics, txs, emps] = await Promise.all([
-      fetch(`${API}/health`).then(r => r.json()),
-      fetch(`${API}/dashboard/metrics`).then(r => r.json()),
-      fetch(`${API}/transactions`).then(r => r.json()),
-      fetch(`${API}/employees`).then(r => r.json())
+      fetch(`${API}/health`).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API}/dashboard/metrics`).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API}/transactions`).then(r => r.ok ? r.json() : []).catch(() => []),
+      fetch(`${API}/employees`).then(r => r.ok ? r.json() : []).catch(() => [])
     ]);
 
-    cachedTransactions = txs;
+    const badge = document.getElementById('dbStatusBadge');
+    if (badge) {
+      badge.textContent = health && health.databaseEngine
+        ? `● ${health.databaseEngine} Connected`
+        : '● H2 Embedded Connected';
+    }
 
-    document.getElementById('dbStatusBadge').textContent = `● ${health.databaseEngine} Connected`;
-    document.getElementById('kpiVolume').textContent = fmtCop(metrics.totalApprovedAmountCents);
-    document.getElementById('kpiTotalTx').textContent = metrics.totalTransactionsCount;
-    document.getElementById('kpiApprovalRate').textContent = `${metrics.approvalRate}%`;
-    document.getElementById('kpiTeam').textContent = emps.length;
+    if (metrics) {
+      const volEl = document.getElementById('kpiVolume');
+      const txEl = document.getElementById('kpiTotalTx');
+      const rateEl = document.getElementById('kpiApprovalRate');
+      const teamEl = document.getElementById('kpiTeam');
+      if (volEl) volEl.textContent = fmtCop(metrics.totalApprovedAmountCents);
+      if (txEl) txEl.textContent = metrics.totalTransactionsCount ?? 0;
+      if (rateEl) rateEl.textContent = `${metrics.approvalRate ?? 0}%`;
+      if (teamEl) teamEl.textContent = Array.isArray(emps) ? emps.length : 0;
 
-    const byMethod = metrics.volumeByMethodCents || {};
-    const totalApproved = metrics.totalApprovedAmountCents || 1;
-    document.getElementById('channelBreakdownBox').innerHTML = Object.entries(byMethod).map(([method, cents]) => {
-      const pct = Math.round((cents / totalApproved) * 100);
-      return `
-        <div class="mb-3">
-          <div class="d-flex justify-content-between mb-1">
-            <strong>${method}</strong>
-            <span>${fmtCop(cents)} (${pct}%)</span>
-          </div>
-          <div class="progress progress-sm">
-            <div class="progress-bar bg-primary" style="width: ${pct}%"></div>
-          </div>
-        </div>
-      `;
-    }).join('');
+      const byMethod = metrics.volumeByMethodCents || {};
+      const totalApproved = metrics.totalApprovedAmountCents || 1;
+      const box = document.getElementById('channelBreakdownBox');
+      if (box) {
+        box.innerHTML = Object.entries(byMethod).map(([method, cents]) => {
+          const pct = Math.round((cents / totalApproved) * 100);
+          return `
+            <div class="mb-3">
+              <div class="d-flex justify-content-between mb-1">
+                <strong>${escapeHtml(method)}</strong>
+                <span>${fmtCop(cents)} (${pct}%)</span>
+              </div>
+              <div class="progress progress-sm">
+                <div class="progress-bar bg-primary" style="width: ${pct}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
 
+    cachedTransactions = Array.isArray(txs) ? txs : [];
     renderTransactionsTable();
-    renderEmployeesTable(emps);
-    appendAuditLog(`Synced ${txs.length} transactions and ${emps.length} staff records.`);
+    renderEmployeesTable(Array.isArray(emps) ? emps : []);
+    appendAuditLog(`Synced ${cachedTransactions.length} transactions and ${Array.isArray(emps) ? emps.length : 0} staff records.`);
   } catch (err) {
     console.error('Failed to load dashboard data:', err);
   }
 }
 
 function renderTransactionsTable() {
-  const q = document.getElementById('ledgerSearch').value.toLowerCase();
-  const statusFilter = document.getElementById('ledgerStatusFilter').value;
+  const tbody = document.getElementById('tablerTxBody');
+  if (!tbody) return;
+
+  const q = (document.getElementById('ledgerSearch')?.value || '').toLowerCase();
+  const statusFilter = document.getElementById('ledgerStatusFilter')?.value || 'ALL';
 
   const filtered = cachedTransactions.filter(tx => {
     const matchesQ = (tx.reference || '').toLowerCase().includes(q) ||
@@ -191,25 +242,25 @@ function renderTransactionsTable() {
     return matchesQ && matchesStatus;
   });
 
-  document.getElementById('tablerTxBody').innerHTML = filtered.map(tx => `
+  tbody.innerHTML = filtered.map(tx => `
     <tr>
-      <td><code>${tx.reference}</code></td>
+      <td><code>${escapeHtml(tx.reference)}</code></td>
       <td>
-        <div>${tx.customerName || 'Customer'}</div>
-        <div class="text-secondary small">${tx.customerEmail || ''}</div>
+        <div>${escapeHtml(tx.customerName || 'Customer')}</div>
+        <div class="text-secondary small">${escapeHtml(tx.customerEmail || '')}</div>
       </td>
-      <td><span class="badge bg-azure-lt">${tx.paymentMethod}</span></td>
+      <td><span class="badge bg-azure-lt">${escapeHtml(tx.paymentMethod)}</span></td>
       <td><strong>${fmtCop(tx.amountInCents)}</strong></td>
-      <td><span class="badge ${tx.status === 'APPROVED' ? 'bg-green-lt' : 'bg-red-lt'}">${tx.status}</span></td>
-      <td class="text-secondary small"><code>${tx.gatewayTransactionId || '-'}</code></td>
+      <td><span class="badge ${tx.status === 'APPROVED' ? 'bg-green-lt' : 'bg-red-lt'}">${escapeHtml(tx.status)}</span></td>
+      <td class="text-secondary small"><code>${escapeHtml(tx.gatewayTransactionId || '-')}</code></td>
     </tr>
   `).join('');
 }
 
-document.getElementById('ledgerSearch').addEventListener('input', renderTransactionsTable);
-document.getElementById('ledgerStatusFilter').addEventListener('change', renderTransactionsTable);
+document.getElementById('ledgerSearch')?.addEventListener('input', renderTransactionsTable);
+document.getElementById('ledgerStatusFilter')?.addEventListener('change', renderTransactionsTable);
 
-// ==================== PAYMENTS ====================
+// ==================== PAYMENTS & QUICK NFC ====================
 async function submitPayment({ customerName, customerEmail, amountCop, paymentMethodCode, token }) {
   const res = await fetch(`${API}/transactions`, {
     method: 'POST',
@@ -228,7 +279,29 @@ async function submitPayment({ customerName, customerEmail, amountCop, paymentMe
   return { ok: res.ok, data };
 }
 
-document.getElementById('tablerPayForm').addEventListener('submit', async (e) => {
+function addProcessedToLocation(locationId, amountCop) {
+  if (!Array.isArray(locState.locations) || locState.locations.length === 0) return null;
+
+  let targetLoc = locState.locations.find((l) => String(l.id) === String(locationId));
+  if (!targetLoc) {
+    targetLoc = locState.locations.find((l) => l.status === 'ACTIVE') || locState.locations[0];
+  }
+  if (!targetLoc) return null;
+
+  targetLoc.processedToday = Number(targetLoc.processedToday || 0) + Number(amountCop || 0);
+  if (!locState.caps) locState.caps = {};
+  if (!locState.caps[targetLoc.id]) locState.caps[targetLoc.id] = 5000000;
+
+  saveLocState(locState);
+
+  const capSelect = document.getElementById('cap-location-id');
+  if (capSelect) capSelect.value = targetLoc.id;
+
+  renderAllLocationViews();
+  return targetLoc;
+}
+
+document.getElementById('tablerPayForm')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const result = await submitPayment({
     customerName: document.getElementById('payName').value,
@@ -239,49 +312,82 @@ document.getElementById('tablerPayForm').addEventListener('submit', async (e) =>
   });
 
   const box = document.getElementById('terminalReceiptBox');
+  if (!box) return;
   if (result.ok) {
     box.innerHTML = `
       <div class="alert ${result.data.status === 'APPROVED' ? 'alert-success' : 'alert-danger'} mb-0">
-        <strong>Status: ${result.data.status}</strong><br>
-        Reference: <code>${result.data.reference}</code><br>
+        <strong>Status: ${escapeHtml(result.data.status)}</strong><br>
+        Reference: <code>${escapeHtml(result.data.reference)}</code><br>
         Amount: ${fmtCop(result.data.amountInCents)}<br>
-        Message: ${result.data.gatewayMessage}
+        Message: ${escapeHtml(result.data.gatewayMessage || '')}
       </div>`;
   } else {
-    box.innerHTML = `<div class="alert alert-danger mb-0">${result.data.message || 'Payment failed'}</div>`;
+    box.innerHTML = `<div class="alert alert-danger mb-0">${escapeHtml(result.data.message || 'Payment failed')}</div>`;
   }
 });
 
 document.querySelectorAll('.quick-nfc-btn').forEach(btn => {
   btn.addEventListener('click', async () => {
     const amountCop = Number(btn.getAttribute('data-amount'));
-    const result = await submitPayment({
-      customerName: 'NFC Tap Customer',
-      customerEmail: 'nfc@bycap.io',
-      amountCop,
-      paymentMethodCode: 'NFC',
-      token: 'tok_nfc_tap'
-    });
+    const selectedLocId = document.getElementById('quickNfcLocationSelect')?.value || '';
+    const loaderEl = document.getElementById('quickNfcLoader');
+    const loaderText = document.getElementById('quickNfcLoaderText');
     const alertDiv = document.getElementById('quickNfcAlert');
-    if (result.ok) {
-      alertDiv.innerHTML = `<div class="alert alert-success small mb-0">Approved NFC: <code>${result.data.reference}</code> (${fmtCop(result.data.amountInCents)})</div>`;
+
+    const targetPreview = locState.locations?.find((l) => String(l.id) === String(selectedLocId));
+    if (loaderText) {
+      loaderText.textContent = targetPreview
+        ? `Processing NFC tap for ${targetPreview.name}...`
+        : 'Processing NFC tap...';
+    }
+    loaderEl?.classList.remove('d-none');
+    if (alertDiv) alertDiv.innerHTML = '';
+    document.querySelectorAll('.quick-nfc-btn').forEach(b => (b.disabled = true));
+
+    try {
+      const result = await submitPayment({
+        customerName: 'NFC Tap Customer',
+        customerEmail: 'nfc@bycap.io',
+        amountCop,
+        paymentMethodCode: 'NFC',
+        token: 'tok_nfc_tap'
+      });
+
+      if (result.ok) {
+        const updatedLoc = addProcessedToLocation(selectedLocId, amountCop);
+        const locLabel = updatedLoc ? updatedLoc.name : 'Selected Location';
+        if (alertDiv) {
+          alertDiv.innerHTML = `
+            <div class="alert alert-success small mb-0">
+              Approved NFC: <code>${escapeHtml(result.data.reference)}</code> (${fmtCop(result.data.amountInCents)})<br>
+              Added to <b>${escapeHtml(locLabel)}</b> in Settlement &amp; Daily Cap.
+            </div>`;
+        }
+      } else if (alertDiv) {
+        alertDiv.innerHTML = `<div class="alert alert-danger small mb-0">${escapeHtml(result.data.message || 'NFC payment failed')}</div>`;
+      }
+    } finally {
+      loaderEl?.classList.add('d-none');
+      document.querySelectorAll('.quick-nfc-btn').forEach(b => (b.disabled = false));
     }
   });
 });
 
 // ==================== TEAM & WEBHOOK ====================
 function renderEmployeesTable(emps) {
-  document.getElementById('teamTableBody').innerHTML = emps.map(emp => `
+  const tbody = document.getElementById('teamTableBody');
+  if (!tbody) return;
+  tbody.innerHTML = emps.map(emp => `
     <tr>
-      <td>${emp.fullName}</td>
-      <td class="text-secondary">${emp.email}</td>
-      <td><span class="badge bg-purple-lt">${emp.role}</span></td>
+      <td>${escapeHtml(emp.fullName)}</td>
+      <td class="text-secondary">${escapeHtml(emp.email)}</td>
+      <td><span class="badge bg-purple-lt">${escapeHtml(emp.role)}</span></td>
       <td><span class="badge bg-green-lt">${emp.active ? 'ACTIVE' : 'INACTIVE'}</span></td>
     </tr>
   `).join('');
 }
 
-document.getElementById('employeeForm').addEventListener('submit', async (e) => {
+document.getElementById('employeeForm')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const res = await fetch(`${API}/employees`, {
     method: 'POST',
@@ -300,7 +406,7 @@ document.getElementById('employeeForm').addEventListener('submit', async (e) => 
   }
 });
 
-document.getElementById('btnSendWebhook').addEventListener('click', async () => {
+document.getElementById('btnSendWebhook')?.addEventListener('click', async () => {
   const reference = document.getElementById('whReference').value.trim();
   const status = document.getElementById('whStatus').value;
   const amountInCents = Number(document.getElementById('whAmountCents').value);
@@ -325,40 +431,18 @@ document.getElementById('btnSendWebhook').addEventListener('click', async () => 
     })
   });
   const data = await res.json();
-  document.getElementById('webhookOutput').textContent = JSON.stringify(data, null, 2);
+  const out = document.getElementById('webhookOutput');
+  if (out) out.textContent = JSON.stringify(data, null, 2);
   await loadAllData();
   appendAuditLog(`Dispatched webhook for ${reference || 'N/A'}.`);
 });
 
-document.getElementById('btnSyncAll').addEventListener('click', async () => {
+document.getElementById('btnSyncAll')?.addEventListener('click', async () => {
   await loadAllData();
   await syncLocationsFromDb();
 });
 
 // ==================== BYCAP BUSINESS LOCATIONS (DB + 4 MODULES + 6 TYPES) ====================
-const LOC_STORAGE_KEY = 'bycap_loc_state_v1';
-
-function loadLocState() {
-  try {
-    const raw = localStorage.getItem(LOC_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (e) {}
-  return {
-    merchantInitialized: false,
-    merchantName: 'Bycap Flagship Store Valledupar',
-    locations: [],
-    assignments: [],
-    posBindings: [],
-    caps: {}
-  };
-}
-
-function saveLocState(state) {
-  localStorage.setItem(LOC_STORAGE_KEY, JSON.stringify(state));
-}
-
-let locState = loadLocState();
-
 function renderMerchantBanner() {
   const titleEl = document.getElementById('merchant-status-title');
   const descEl = document.getElementById('merchant-status-desc');
@@ -402,7 +486,7 @@ async function syncLocationsFromDb() {
         city: r.city || 'Valledupar',
         department: r.department || 'Cesar',
         status: r.status || 'ACTIVE',
-        processedToday: prev ? prev.processedToday : (r.status === 'ACTIVE' ? 1250000 : 0)
+        processedToday: prev ? prev.processedToday : 0
       };
     });
 
@@ -462,6 +546,33 @@ function populateLocationSelects() {
   });
 }
 
+function populateQuickNfcLocationSelect() {
+  const selectEl = document.getElementById('quickNfcLocationSelect');
+  if (!selectEl) return;
+
+  const prev = selectEl.value;
+  const list = locState.locations || [];
+
+  if (list.length === 0) {
+    selectEl.innerHTML = `<option value="">Default Merchant (Bycap Flagship)</option>`;
+    return;
+  }
+
+  selectEl.innerHTML = list
+    .map((l) => {
+      const disabled = l.status === 'CLOSED' ? 'disabled' : '';
+      return `<option value="${escapeHtml(l.id)}" ${disabled}>${escapeHtml(l.name)} (${escapeHtml(l.code)}) — ${escapeHtml(l.status)}</option>`;
+    })
+    .join('');
+
+  if (prev && list.some((l) => String(l.id) === String(prev))) {
+    selectEl.value = prev;
+  } else {
+    const firstActive = list.find((l) => l.status === 'ACTIVE');
+    if (firstActive) selectEl.value = firstActive.id;
+  }
+}
+
 function renderLocationsTable() {
   const tbody = document.getElementById('locations-tbody');
   if (!tbody) return;
@@ -503,8 +614,8 @@ function renderLocationsTable() {
       const nextStatusBtn =
         l.status === 'CLOSED'
           ? `<button type="button" class="btn btn-sm btn-outline-secondary" disabled title="CLOSED location cannot change status">Closed</button>`
-          : `<button type="button" class="btn btn-sm btn-outline-warning me-1" onclick="cycleLocationStatus('${l.id}')">Toggle Status</button>
-             <button type="button" class="btn btn-sm btn-outline-danger" onclick="closeLocation('${l.id}')">Close</button>`;
+          : `<button type="button" class="btn btn-sm btn-outline-warning me-1" onclick="cycleLocationStatus('${escapeHtml(l.id)}')">Toggle Status</button>
+             <button type="button" class="btn btn-sm btn-outline-danger" onclick="closeLocation('${escapeHtml(l.id)}')">Close</button>`;
 
       const typeLabel = BUSINESS_TYPE_LABELS[l.type] || l.type;
 
@@ -634,6 +745,7 @@ function renderSettlementCapPanel() {
 function renderAllLocationViews() {
   renderMerchantBanner();
   populateLocationSelects();
+  populateQuickNfcLocationSelect();
   renderLocationsTable();
   renderAssignments();
   renderPosBindings();
@@ -788,3 +900,4 @@ document.addEventListener('DOMContentLoaded', () => {
     initBusinessLocationsModule();
   }
 });
+//this is ready

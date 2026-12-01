@@ -10,7 +10,7 @@ import jakarta.persistence.PersistenceContext;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -26,9 +26,10 @@ public class BusinessLocationSeeder {
     private EntityManager entityManager;
 
     @Bean
-    @Transactional
-    CommandLineRunner seedBusinessLocations(BusinessLocationService locationService) {
-        return args -> {
+    CommandLineRunner seedBusinessLocations(
+            BusinessLocationService locationService,
+            TransactionTemplate transactionTemplate) {
+        return args -> transactionTemplate.executeWithoutResult(status -> {
             ensureDefaultMerchantExists();
 
             var existing = locationService.listByMerchant(DEFAULT_MERCHANT_ID, null, null);
@@ -90,7 +91,7 @@ public class BusinessLocationSeeder {
                     locationService.changeStatus(created.id(), s.targetStatus());
                 }
             }
-        };
+        });
     }
 
     private void ensureDefaultMerchantExists() {
