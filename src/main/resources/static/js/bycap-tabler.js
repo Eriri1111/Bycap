@@ -11,6 +11,7 @@ const BASE_USER = {
 const USERS_STORAGE_KEY = 'bycap_registered_users_v1';
 const VOICE_STORAGE_KEY = 'bycap_voice_enabled_v1';
 const CHANNEL_EXTRA_STORAGE_KEY = 'bycap_channel_extra_v1';
+const TX_META_STORAGE_KEY = 'bycap_tx_meta_v1';
 const LOC_STORAGE_KEY = 'bycap_loc_state_v1';
 
 const ALL_PAYMENT_CHANNELS = ['NFC', 'NEQUI', 'CARD', 'PSE', 'DAVIPLATA', 'NU_BANK'];
@@ -102,6 +103,24 @@ function addChannelExtraCents(method, cents) {
   saveChannelExtra(extra);
 }
 
+function loadTxMetaMap() {
+  try {
+    const raw = localStorage.getItem(TX_META_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveTxMeta(ref, meta) {
+  if (!ref) return;
+  try {
+    const map = loadTxMetaMap();
+    map[String(ref)] = meta;
+    localStorage.setItem(TX_META_STORAGE_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
 function loadLocState() {
   try {
     const raw = localStorage.getItem(LOC_STORAGE_KEY);
@@ -188,6 +207,10 @@ function activateView(viewId) {
   } else if (viewId === 'view-dashboard') {
     renderChannelBreakdown();
     renderDashboardExtras();
+  } else if (viewId === 'view-ledger') {
+    renderTransactionsTable();
+  } else if (viewId === 'view-terminal') {
+    populateTerminalLocationSelect();
   }
 }
 
@@ -213,10 +236,91 @@ function switchAuthTab(mode) {
 tabShowLogin?.addEventListener('click', () => switchAuthTab('login'));
 tabShowRegister?.addEventListener('click', () => switchAuthTab('register'));
 
+function getUserStorageKey(username) {
+  return `bycap_user_state_${String(username || 'guest').toLowerCase()}`;
+}
+
+function createEmptyUserState() {
+  return {
+    merchantInitialized: false,
+    merchantName: 'New Merchant Workspace',
+    locations: [],
+    assignments: [],
+    posBindings: [],
+    caps: {},
+    channelExtra: {},
+    txMeta: {},
+    localTransactions: []
+  };
+}
+
+function loadCurrentUserState(username) {
+  const key = getUserStorageKey(username);
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return { ...createEmptyUserState(), ...JSON.parse(raw) };
+  } catch (e) {}
+
+  // Si es la cuenta principal y aún no tiene clave propia, migra los datos actuales
+  if (String(username).toLowerCase() === BASE_USER.username.toLowerCase()) {
+    const migrated = {
+      ...createEmptyUserState(),
+      ...loadLocState(),
+      channelExtra: loadChannelExtra(),
+      txMeta: loadTxMetaMap()
+    };
+    saveCurrentUserState(username, migrated);
+    return migrated;
+  }
+
+  const fresh = createEmptyUserState();
+  saveCurrentUserState(username, fresh);
+  return fresh;
+}
+
+function saveCurrentUserState(username, state = null) {
+  const activeUser = username || sessionStorage.getItem('bycap_auth_user') || BASE_USER.username;
+  const payload = state || {
+    merchantInitialized: locState.merchantInitialized,
+    merchantName: locState.merchantName,
+    locations: locState.locations,
+    assignments: locState.assignments,
+    posBindings: locState.posBindings,
+    caps: locState.caps,
+    channelExtra: loadChannelExtra(),
+    txMeta: loadTxMetaMap(),
+    localTransactions: cachedTransactions
+  };
+  try {
+    localStorage.setItem(getUserStorageKey(activeUser), JSON.stringify(payload));
+  } catch (e) {}
+}
+
 function openDashboard(username, welcomeSpeech = null) {
   sessionStorage.setItem('bycap_auth_user', username);
   const userLabel = document.getElementById('activeUserLabel');
   if (userLabel) userLabel.textContent = username;
+
+  const isBaseUser = String(username).toLowerCase() === BASE_USER.username.toLowerCase();
+  const uState = loadCurrentUserState(username);
+
+  locState = {
+    merchantInitialized: uState.merchantInitialized,
+    merchantName: uState.merchantName,
+    locations: uState.locations || [],
+    assignments: uState.assignments || [],
+    posBindings: uState.posBindings || [],
+    caps: uState.caps || {}
+  };
+  saveLocState(locState);
+  saveChannelExtra(uState.channelExtra || {});
+  localStorage.setItem(TX_META_STORAGE_KEY, JSON.stringify(uState.txMeta || {}));
+  cachedTransactions = isBaseUser ? cachedTransactions : (uState.localTransactions || []);
+
+  const auditList = document.getElementById('auditLogList');
+  if (auditList && !isBaseUser) {
+    auditList.innerHTML = `<li class="list-group-item text-secondary small">New workspace started for ${escapeHtml(username)}.</li>`;
+  }
 
   if (loginScreen) loginScreen.classList.add('d-none');
   if (appShell) appShell.classList.remove('d-none');
@@ -433,18 +537,22 @@ function renderDashboardExtras() {
     if (latest.length === 0) {
       recentBox.innerHTML = `<div class="text-secondary">No recent transactions available.</div>`;
     } else {
-      recentBox.innerHTML = latest.map(tx => `
-        <div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle">
-          <div>
-            <code>${escapeHtml(tx.reference || 'TX')}</code>
-            <span class="badge bg-azure-lt ms-1">${escapeHtml(tx.paymentMethod || 'NFC')}</span>
+      recentBox.innerHTML = latest.map(tx => {
+        const info = resolveTransactionInfo(tx);
+        return `
+          <div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle">
+            <div>
+              <code>${escapeHtml(tx.reference || 'TX')}</code>
+              <span class="badge bg-azure-lt ms-1">${escapeHtml(info.method)}</span>
+              <span class="text-secondary ms-1">· ${escapeHtml(info.businessName)}</span>
+            </div>
+            <div>
+              <b class="me-2">${fmtCop(tx.amountInCents)}</b>
+              <span class="badge ${tx.status === 'APPROVED' ? 'bg-green-lt' : 'bg-red-lt'}">${escapeHtml(tx.status || '')}</span>
+            </div>
           </div>
-          <div>
-            <b class="me-2">${fmtCop(tx.amountInCents)}</b>
-            <span class="badge ${tx.status === 'APPROVED' ? 'bg-green-lt' : 'bg-red-lt'}">${escapeHtml(tx.status || '')}</span>
-          </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
   }
 }
@@ -465,7 +573,13 @@ async function loadAllData() {
         : '● H2 Embedded Connected';
     }
 
-    cachedTransactions = Array.isArray(txs) ? txs : [];
+    const activeUser = sessionStorage.getItem('bycap_auth_user') || BASE_USER.username;
+    const isBaseUser = String(activeUser).toLowerCase() === BASE_USER.username.toLowerCase();
+    const uState = loadCurrentUserState(activeUser);
+
+    cachedTransactions = isBaseUser
+      ? (Array.isArray(txs) ? txs : [])
+      : (Array.isArray(uState.localTransactions) ? uState.localTransactions : []);
     latestMetrics = metrics;
     latestEmployeesCount = Array.isArray(emps) ? emps.length : 0;
 
@@ -496,45 +610,126 @@ async function loadAllData() {
   }
 }
 
+// ==================== TRANSACTION LEDGER WITH BUSINESS & FILTERS ====================
+function inferMethodFromTx(tx, meta) {
+  if (meta && meta.method) return String(meta.method).toUpperCase();
+  if (tx.paymentMethod) return String(tx.paymentMethod).toUpperCase();
+  const gw = String(tx.gatewayTransactionId || '').toLowerCase();
+  if (gw.includes('nequi')) return 'NEQUI';
+  if (gw.includes('daviplata')) return 'DAVIPLATA';
+  if (gw.includes('nu')) return 'NU_BANK';
+  if (gw.includes('card')) return 'CARD';
+  if (gw.includes('pse')) return 'PSE';
+  return 'NFC';
+}
+
+function resolveTransactionInfo(tx) {
+  const metaMap = loadTxMetaMap();
+  const meta = metaMap[String(tx.reference || '')] || null;
+  const method = inferMethodFromTx(tx, meta);
+
+  let businessName = meta?.businessName || '';
+  let businessType = meta?.businessType || '';
+
+  if (!businessName && Array.isArray(locState.locations) && locState.locations.length > 0) {
+    const activeLocs = locState.locations.filter(l => l.status === 'ACTIVE');
+    const pool = activeLocs.length > 0 ? activeLocs : locState.locations;
+    const refStr = String(tx.reference || '');
+    let hash = 0;
+    for (let i = 0; i < refStr.length; i++) {
+      hash = (hash * 31 + refStr.charCodeAt(i)) >>> 0;
+    }
+    const picked = pool[hash % pool.length];
+    businessName = picked.name;
+    businessType = picked.type || 'STORE';
+  }
+
+  if (!businessName) {
+    businessName = 'Bycap Flagship Valledupar';
+    businessType = 'STORE';
+  }
+  if (!businessType) {
+    businessType = 'STORE';
+  }
+
+  const businessTypeLabel = BUSINESS_TYPE_LABELS[businessType] || businessType;
+  return { method, businessName, businessType, businessTypeLabel };
+}
+
 function renderTransactionsTable() {
   const tbody = document.getElementById('tablerTxBody');
   if (!tbody) return;
 
-  const q = (document.getElementById('ledgerSearch')?.value || '').toLowerCase();
+  const q = (document.getElementById('ledgerSearch')?.value || '').trim().toLowerCase();
   const statusFilter = document.getElementById('ledgerStatusFilter')?.value || 'ALL';
+  const typeFilter = document.getElementById('ledgerBusinessTypeFilter')?.value || 'ALL';
+  const methodFilter = document.getElementById('ledgerMethodFilter')?.value || 'ALL';
 
   const filtered = cachedTransactions.filter(tx => {
-    const matchesQ = (tx.reference || '').toLowerCase().includes(q) ||
-                     (tx.customerName || '').toLowerCase().includes(q) ||
-                     (tx.customerEmail || '').toLowerCase().includes(q);
+    const info = resolveTransactionInfo(tx);
+    const matchesQ =
+      !q ||
+      (tx.reference || '').toLowerCase().includes(q) ||
+      (tx.customerName || '').toLowerCase().includes(q) ||
+      (tx.customerEmail || '').toLowerCase().includes(q) ||
+      (tx.gatewayTransactionId || '').toLowerCase().includes(q) ||
+      info.businessName.toLowerCase().includes(q) ||
+      info.businessTypeLabel.toLowerCase().includes(q) ||
+      info.method.toLowerCase().includes(q);
+
     const matchesStatus = statusFilter === 'ALL' || tx.status === statusFilter;
-    return matchesQ && matchesStatus;
+    const matchesType = typeFilter === 'ALL' || info.businessType === typeFilter;
+    const matchesMethod = methodFilter === 'ALL' || info.method === methodFilter;
+
+    return matchesQ && matchesStatus && matchesType && matchesMethod;
   });
 
-  tbody.innerHTML = filtered.map(tx => `
-    <tr>
-      <td><code>${escapeHtml(tx.reference)}</code></td>
-      <td>
-        <div>${escapeHtml(tx.customerName || 'Customer')}</div>
-        <div class="text-secondary small">${escapeHtml(tx.customerEmail || '')}</div>
-      </td>
-      <td><span class="badge bg-azure-lt">${escapeHtml(tx.paymentMethod)}</span></td>
-      <td><strong>${fmtCop(tx.amountInCents)}</strong></td>
-      <td><span class="badge ${tx.status === 'APPROVED' ? 'bg-green-lt' : 'bg-red-lt'}">${escapeHtml(tx.status)}</span></td>
-      <td class="text-secondary small"><code>${escapeHtml(tx.gatewayTransactionId || '-')}</code></td>
-    </tr>
-  `).join('');
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center text-secondary py-4">No transactions match the selected filters.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(tx => {
+    const info = resolveTransactionInfo(tx);
+    return `
+      <tr>
+        <td><code>${escapeHtml(tx.reference)}</code></td>
+        <td>
+          <div>${escapeHtml(tx.customerName || 'Customer')}</div>
+          <div class="text-secondary small">${escapeHtml(tx.customerEmail || '')}</div>
+        </td>
+        <td>
+          <div class="fw-semibold">${escapeHtml(info.businessName)}</div>
+          <span class="badge bg-purple-lt">${escapeHtml(info.businessTypeLabel)}</span>
+        </td>
+        <td><span class="badge bg-azure-lt">${escapeHtml(info.method)}</span></td>
+        <td><strong>${fmtCop(tx.amountInCents)}</strong></td>
+        <td><span class="badge ${tx.status === 'APPROVED' ? 'bg-green-lt' : 'bg-red-lt'}">${escapeHtml(tx.status)}</span></td>
+        <td class="text-secondary small"><code>${escapeHtml(tx.gatewayTransactionId || '-')}</code></td>
+      </tr>
+    `;
+  }).join('');
 }
 
-document.getElementById('ledgerSearch')?.addEventListener('input', renderTransactionsTable);
-document.getElementById('ledgerStatusFilter')?.addEventListener('change', renderTransactionsTable);
+['ledgerSearch', 'ledgerStatusFilter', 'ledgerBusinessTypeFilter', 'ledgerMethodFilter'].forEach(id => {
+  document.getElementById(id)?.addEventListener('input', renderTransactionsTable);
+  document.getElementById(id)?.addEventListener('change', renderTransactionsTable);
+});
 
 // ==================== PAYMENTS & ADD MONEY LOADING ====================
 async function submitPayment({ customerName, customerEmail, amountCop, paymentMethodCode, token }) {
   const backendMethod = ['NFC', 'CARD', 'PSE', 'NEQUI'].includes(paymentMethodCode)
     ? paymentMethodCode
     : 'NFC';
-
+const activeUser = sessionStorage.getItem('bycap_auth_user') || BASE_USER.username;
+    if (String(activeUser).toLowerCase() !== BASE_USER.username.toLowerCase() && res.ok) {
+      const uState = loadCurrentUserState(activeUser);
+      uState.localTransactions = [data, ...(uState.localTransactions || [])];
+      saveCurrentUserState(activeUser, uState);
+      cachedTransactions = uState.localTransactions;
+      renderTransactionsTable();
+      renderDashboardExtras();
+    }
   try {
     const res = await fetch(`${API}/transactions`, {
       method: 'POST',
@@ -558,14 +753,15 @@ async function submitPayment({ customerName, customerEmail, amountCop, paymentMe
     };
   }
 }
+function findLocationByIdOrFallback(locationId) {
+  if (!Array.isArray(locState.locations) || locState.locations.length === 0) return null;
+  const found = locState.locations.find((l) => String(l.id) === String(locationId));
+  if (found) return found;
+  return locState.locations.find((l) => l.status === 'ACTIVE') || locState.locations[0];
+}
 
 function addProcessedToLocation(locationId, amountCop) {
-  if (!Array.isArray(locState.locations) || locState.locations.length === 0) return null;
-
-  let targetLoc = locState.locations.find((l) => String(l.id) === String(locationId));
-  if (!targetLoc) {
-    targetLoc = locState.locations.find((l) => l.status === 'ACTIVE') || locState.locations[0];
-  }
+  const targetLoc = findLocationByIdOrFallback(locationId);
   if (!targetLoc) return null;
 
   targetLoc.processedToday = Number(targetLoc.processedToday || 0) + Number(amountCop || 0);
@@ -597,7 +793,7 @@ async function executeDashboardQuickCharge(amountCop) {
     return;
   }
 
-  const targetPreview = locState.locations?.find((l) => String(l.id) === String(selectedLocId));
+  const targetPreview = findLocationByIdOrFallback(selectedLocId);
   const locNamePreview = targetPreview ? targetPreview.name : 'la sede seleccionada';
 
   if (loaderText) {
@@ -624,6 +820,16 @@ async function executeDashboardQuickCharge(amountCop) {
       addChannelExtraCents(selectedMethod, cleanAmount * 100);
       const updatedLoc = addProcessedToLocation(selectedLocId, cleanAmount);
       const locLabel = updatedLoc ? updatedLoc.name : 'Selected Location';
+
+      if (result.data.reference) {
+        saveTxMeta(result.data.reference, {
+          method: selectedMethod,
+          businessName: locLabel,
+          businessType: updatedLoc?.type || 'STORE'
+        });
+      }
+
+      renderTransactionsTable();
       renderChannelBreakdown();
       renderDashboardExtras();
 
@@ -631,7 +837,7 @@ async function executeDashboardQuickCharge(amountCop) {
         alertDiv.innerHTML = `
           <div class="alert alert-success small mb-0">
             Added ${formatCop(cleanAmount)} (${escapeHtml(selectedMethod)}): <code>${escapeHtml(result.data.reference)}</code><br>
-            Updated <b>${escapeHtml(locLabel)}</b> in Settlement &amp; Daily Cap.
+            Debited in <b>${escapeHtml(locLabel)}</b> &amp; updated Daily Cap.
           </div>`;
       }
       speakAction(`Pago aprobado por ${cleanAmount} pesos en ${locLabel}`);
@@ -649,14 +855,19 @@ document.getElementById('tablerPayForm')?.addEventListener('submit', async (e) =
   e.preventDefault();
   const amountCop = Number(document.getElementById('payAmount').value);
   const method = document.getElementById('payMethod').value;
+  const selectedLocId = document.getElementById('payLocationSelect')?.value || '';
+  const targetLoc = findLocationByIdOrFallback(selectedLocId);
+  const locName = targetLoc ? targetLoc.name : 'Bycap Flagship Valledupar';
+  const locType = targetLoc?.type || 'STORE';
+
   const loader = document.getElementById('terminalChargeLoader');
   const loaderText = document.getElementById('terminalChargeLoaderText');
   const submitBtn = document.getElementById('btnTerminalAuthorize');
 
-  if (loaderText) loaderText.textContent = `Adding ${formatCop(amountCop)} via ${method}...`;
+  if (loaderText) loaderText.textContent = `Adding ${formatCop(amountCop)} via ${method} in ${locName}...`;
   loader?.classList.remove('d-none');
   if (submitBtn) submitBtn.disabled = true;
-  speakAction(`Autorizando pago de ${amountCop} pesos por ${method}`);
+  speakAction(`Autorizando pago de ${amountCop} pesos por ${method} en ${locName}`);
 
   try {
     await sleep(600);
@@ -671,14 +882,26 @@ document.getElementById('tablerPayForm')?.addEventListener('submit', async (e) =
     const box = document.getElementById('terminalReceiptBox');
     if (!box) return;
     if (result.ok) {
+      if (result.data.reference) {
+        saveTxMeta(result.data.reference, {
+          method,
+          businessName: locName,
+          businessType: locType
+        });
+      }
       if (result.data.status === 'APPROVED') {
         addChannelExtraCents(method, amountCop * 100);
+        addProcessedToLocation(selectedLocId, amountCop);
         renderChannelBreakdown();
       }
+      renderTransactionsTable();
+      renderDashboardExtras();
+
       box.innerHTML = `
         <div class="alert ${result.data.status === 'APPROVED' ? 'alert-success' : 'alert-danger'} mb-0">
           <strong>Status: ${escapeHtml(result.data.status)}</strong><br>
           Reference: <code>${escapeHtml(result.data.reference)}</code><br>
+          Debited Business: <b>${escapeHtml(locName)}</b> (${escapeHtml(method)})<br>
           Amount: ${fmtCop(result.data.amountInCents)}<br>
           Message: ${escapeHtml(result.data.gatewayMessage || '')}
         </div>`;
@@ -876,6 +1099,26 @@ function runLocationHealthCheck() {
     </div>`;
   });
   box.innerHTML = items.join('');
+}
+
+function populateTerminalLocationSelect() {
+  const payLocEl = document.getElementById('payLocationSelect');
+  if (!payLocEl) return;
+  const prev = payLocEl.value;
+  const list = locState.locations || [];
+  if (list.length === 0) {
+    payLocEl.innerHTML = `<option value="">Bycap Flagship Valledupar (STORE)</option>`;
+    return;
+  }
+  payLocEl.innerHTML = list
+    .map(l => `<option value="${escapeHtml(l.id)}" ${l.status === 'CLOSED' ? 'disabled' : ''}>${escapeHtml(l.name)} (${escapeHtml(BUSINESS_TYPE_LABELS[l.type] || l.type)})</option>`)
+    .join('');
+  if (prev && list.some(l => String(l.id) === String(prev))) {
+    payLocEl.value = prev;
+  } else {
+    const firstActive = list.find(l => l.status === 'ACTIVE');
+    if (firstActive) payLocEl.value = firstActive.id;
+  }
 }
 
 function populateLocationSelects() {
@@ -1101,11 +1344,13 @@ function renderAllLocationViews() {
   renderMerchantBanner();
   populateLocationSelects();
   populateQuickNfcLocationSelect();
+  populateTerminalLocationSelect();
   renderLocationsTable();
   renderAssignments();
   renderPosBindings();
   renderSettlementCapPanel();
   renderDashboardExtras();
+  renderTransactionsTable();
 }
 
 function initBusinessLocationsModule() {
@@ -1267,3 +1512,4 @@ document.addEventListener('DOMContentLoaded', () => {
     initBusinessLocationsModule();
   }
 });
+//all in one
