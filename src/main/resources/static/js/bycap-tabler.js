@@ -1,10 +1,19 @@
 const API = '/api';
 const DEFAULT_MERCHANT_ID = '11111111-1111-1111-1111-111111111111';
 
-const REGISTERED_CREDENTIALS = {
+const BASE_USER = {
+  fullName: 'Alfonso David Araujo Patiño',
   username: 'AlfonsoAraujo15',
+  email: 'alfonso@bycap.io',
   password: 'Araujo15'
 };
+
+const USERS_STORAGE_KEY = 'bycap_registered_users_v1';
+const VOICE_STORAGE_KEY = 'bycap_voice_enabled_v1';
+const CHANNEL_EXTRA_STORAGE_KEY = 'bycap_channel_extra_v1';
+const LOC_STORAGE_KEY = 'bycap_loc_state_v1';
+
+const ALL_PAYMENT_CHANNELS = ['NFC', 'NEQUI', 'CARD', 'PSE', 'DAVIPLATA', 'NU_BANK'];
 
 const BUSINESS_TYPE_LABELS = {
   STORE: 'Store',
@@ -15,7 +24,83 @@ const BUSINESS_TYPE_LABELS = {
   OTHER: 'Other'
 };
 
-const LOC_STORAGE_KEY = 'bycap_loc_state_v1';
+function loadUsers() {
+  try {
+    const raw = localStorage.getItem(USERS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(parsed) ? parsed : [];
+    if (!list.some(u => u.username.toLowerCase() === BASE_USER.username.toLowerCase())) {
+      list.unshift({ ...BASE_USER });
+    }
+    return list;
+  } catch (e) {
+    return [{ ...BASE_USER }];
+  }
+}
+
+function saveUsers(users) {
+  try {
+    localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
+  } catch (e) {}
+}
+
+function isVoiceEnabled() {
+  try {
+    const v = localStorage.getItem(VOICE_STORAGE_KEY);
+    return v === null ? true : v === 'true';
+  } catch (e) {
+    return true;
+  }
+}
+
+function setVoiceEnabled(val) {
+  try {
+    localStorage.setItem(VOICE_STORAGE_KEY, String(Boolean(val)));
+  } catch (e) {}
+  updateVoiceButtonUi();
+}
+
+function speakAction(text) {
+  if (!isVoiceEnabled()) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'es-CO';
+    utter.rate = 1.05;
+    window.speechSynthesis.speak(utter);
+  } catch (e) {}
+}
+
+function updateVoiceButtonUi() {
+  const enabled = isVoiceEnabled();
+  const label = document.getElementById('voiceLabel');
+  const icon = document.getElementById('voiceIcon');
+  if (label) label.textContent = enabled ? 'Voice ON' : 'Voice OFF';
+  if (icon) icon.className = enabled ? 'ti ti-volume me-1' : 'ti ti-volume-off me-1';
+}
+
+function loadChannelExtra() {
+  try {
+    const raw = localStorage.getItem(CHANNEL_EXTRA_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveChannelExtra(extra) {
+  try {
+    localStorage.setItem(CHANNEL_EXTRA_STORAGE_KEY, JSON.stringify(extra));
+  } catch (e) {}
+}
+
+function addChannelExtraCents(method, cents) {
+  const extra = loadChannelExtra();
+  const key = String(method || 'NFC').toUpperCase();
+  extra[key] = Number(extra[key] || 0) + Number(cents || 0);
+  saveChannelExtra(extra);
+}
 
 function loadLocState() {
   try {
@@ -40,6 +125,8 @@ function saveLocState(state) {
 
 let locState = loadLocState();
 let cachedTransactions = [];
+let latestMetrics = null;
+let latestEmployeesCount = 0;
 
 if (window.location.search) {
   window.history.replaceState({}, document.title, window.location.pathname);
@@ -65,14 +152,17 @@ function escapeHtml(str = '') {
     .replaceAll('"', '&quot;');
 }
 
-function appendAuditLog(message) {
+function appendAuditLog(message, spokenText = null) {
   const list = document.getElementById('auditLogList');
   if (!list) return;
   const item = document.createElement('li');
   item.className = 'list-group-item small';
   item.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
   list.prepend(item);
+  if (spokenText) speakAction(spokenText);
 }
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 // ==================== VIEW SWITCHER ====================
 function activateView(viewId) {
@@ -86,21 +176,44 @@ function activateView(viewId) {
   document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
   targetSection.classList.add('active');
 
+  const labelText = link.textContent.trim();
   const titleEl = document.getElementById('currentViewTitle');
-  if (titleEl) titleEl.textContent = link.textContent.trim();
+  if (titleEl) titleEl.textContent = labelText;
 
   sessionStorage.setItem('bycap_active_view', viewId);
+  speakAction(`Abriendo ${labelText}`);
 
   if (viewId === 'view-locations') {
     initBusinessLocationsModule();
+  } else if (viewId === 'view-dashboard') {
+    renderChannelBreakdown();
+    renderDashboardExtras();
   }
 }
 
-// ==================== LOGIN ====================
+// ==================== LOGIN & REGISTER ====================
 const loginScreen = document.getElementById('loginScreen');
 const appShell = document.getElementById('appShell');
+const loginForm = document.getElementById('loginForm');
+const registerForm = document.getElementById('registerForm');
+const tabShowLogin = document.getElementById('tabShowLogin');
+const tabShowRegister = document.getElementById('tabShowRegister');
 
-function openDashboard(username) {
+function switchAuthTab(mode) {
+  const isRegister = mode === 'register';
+  loginForm?.classList.toggle('d-none', isRegister);
+  registerForm?.classList.toggle('d-none', !isRegister);
+  tabShowLogin?.classList.toggle('btn-primary', !isRegister);
+  tabShowLogin?.classList.toggle('btn-outline-primary', isRegister);
+  tabShowRegister?.classList.toggle('btn-primary', isRegister);
+  tabShowRegister?.classList.toggle('btn-outline-primary', !isRegister);
+  speakAction(isRegister ? 'Formulario de crear cuenta' : 'Formulario de iniciar sesión');
+}
+
+tabShowLogin?.addEventListener('click', () => switchAuthTab('login'));
+tabShowRegister?.addEventListener('click', () => switchAuthTab('register'));
+
+function openDashboard(username, welcomeSpeech = null) {
   sessionStorage.setItem('bycap_auth_user', username);
   const userLabel = document.getElementById('activeUserLabel');
   if (userLabel) userLabel.textContent = username;
@@ -108,7 +221,8 @@ function openDashboard(username) {
   if (loginScreen) loginScreen.classList.add('d-none');
   if (appShell) appShell.classList.remove('d-none');
 
-  appendAuditLog(`User "${username}" signed in.`);
+  updateVoiceButtonUi();
+  appendAuditLog(`User "${username}" signed in.`, welcomeSpeech || `Bienvenido ${username}`);
   loadAllData();
   initBusinessLocationsModule();
 
@@ -119,25 +233,70 @@ function openDashboard(username) {
 }
 
 const savedUser = sessionStorage.getItem('bycap_auth_user');
-if (savedUser === REGISTERED_CREDENTIALS.username) {
+if (savedUser) {
   openDashboard(savedUser);
 }
 
-document.getElementById('loginForm')?.addEventListener('submit', (e) => {
+loginForm?.addEventListener('submit', (e) => {
   e.preventDefault();
   const user = document.getElementById('loginUser').value.trim();
   const pass = document.getElementById('loginPass').value.trim();
   const errBox = document.getElementById('loginError');
 
-  if (user === REGISTERED_CREDENTIALS.username && pass === REGISTERED_CREDENTIALS.password) {
+  const users = loadUsers();
+  const found = users.find(
+    u => u.username.toLowerCase() === user.toLowerCase() && u.password === pass
+  );
+
+  if (found) {
     errBox?.classList.add('d-none');
-    openDashboard(user);
+    openDashboard(found.username, `Sesión iniciada como ${found.fullName || found.username}`);
   } else {
     errBox?.classList.remove('d-none');
+    speakAction('Usuario o contraseña incorrectos');
   }
 });
 
+registerForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fullName = document.getElementById('regFullName').value.trim();
+  const username = document.getElementById('regUsername').value.trim();
+  const email = document.getElementById('regEmail').value.trim();
+  const password = document.getElementById('regPassword').value.trim();
+  const fb = document.getElementById('registerFeedback');
+
+  if (!fullName || !username || !email || password.length < 4) return;
+
+  const users = loadUsers();
+  const exists = users.some(u => u.username.toLowerCase() === username.toLowerCase());
+  if (exists) {
+    if (fb) {
+      fb.className = 'alert alert-danger py-2 small mb-3';
+      fb.textContent = 'Ese nombre de usuario ya existe. Elige otro.';
+      fb.classList.remove('d-none');
+    }
+    speakAction('Ese nombre de usuario ya existe');
+    return;
+  }
+
+  users.push({ fullName, username, email, password });
+  saveUsers(users);
+
+  if (fb) {
+    fb.className = 'alert alert-success py-2 small mb-3';
+    fb.textContent = `Cuenta creada para ${fullName}. Entrando a Bycap...`;
+    fb.classList.remove('d-none');
+  }
+  speakAction(`Cuenta creada para ${fullName}`);
+
+  await sleep(500);
+  registerForm.reset();
+  fb?.classList.add('d-none');
+  openDashboard(username, `Bienvenido a Bycap, ${fullName}`);
+});
+
 document.getElementById('btnLogout')?.addEventListener('click', () => {
+  speakAction('Cerrando sesión');
   sessionStorage.removeItem('bycap_auth_user');
   sessionStorage.removeItem('bycap_active_view');
   appShell?.classList.add('d-none');
@@ -146,6 +305,16 @@ document.getElementById('btnLogout')?.addEventListener('click', () => {
   const p = document.getElementById('loginPass');
   if (u) u.value = '';
   if (p) p.value = '';
+});
+
+document.getElementById('btnToggleVoice')?.addEventListener('click', () => {
+  const next = !isVoiceEnabled();
+  setVoiceEnabled(next);
+  if (next) {
+    speakAction('Voz activada');
+  } else if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
 });
 
 // ==================== COLLAPSIBLE SIDEBAR & NAVIGATION ====================
@@ -158,6 +327,7 @@ function toggleSidebar() {
       ? 'ti ti-layout-sidebar-left-expand fs-2'
       : 'ti ti-layout-sidebar-left-collapse fs-2';
   }
+  speakAction(collapsed ? 'Barra lateral oculta' : 'Barra lateral visible');
 }
 
 document.getElementById('topSidebarToggle')?.addEventListener('click', toggleSidebar);
@@ -170,7 +340,115 @@ document.querySelectorAll('#sidebarNavList .nav-link').forEach(link => {
   });
 });
 
-// ==================== DATA LOADING ====================
+// ==================== DATA LOADING & DASHBOARD STATS ====================
+function renderChannelBreakdown() {
+  const box = document.getElementById('channelBreakdownBox');
+  const topBadge = document.getElementById('topChannelBadge');
+  if (!box) return;
+
+  const baseMap = latestMetrics?.volumeByMethodCents || {};
+  const extraMap = loadChannelExtra();
+
+  const merged = {};
+  ALL_PAYMENT_CHANNELS.forEach(ch => {
+    merged[ch] = Number(baseMap[ch] || 0) + Number(extraMap[ch] || 0);
+  });
+  Object.entries(baseMap).forEach(([ch, val]) => {
+    merged[ch] = (merged[ch] || 0) + Number(val || 0);
+  });
+  Object.entries(extraMap).forEach(([ch, val]) => {
+    if (!ALL_PAYMENT_CHANNELS.includes(ch)) {
+      merged[ch] = (merged[ch] || 0) + Number(val || 0);
+    }
+  });
+
+  const entries = Object.entries(merged).sort((a, b) => Number(b[1]) - Number(a[1]));
+  const totalSum = entries.reduce((acc, [, v]) => acc + Number(v || 0), 0) || 1;
+
+  if (topBadge && entries.length > 0) {
+    topBadge.textContent = `Top: ${entries[0][0]}`;
+  }
+
+  box.innerHTML = entries.map(([method, cents]) => {
+    const pct = Math.round((Number(cents) / totalSum) * 100);
+    return `
+      <div class="mb-3">
+        <div class="d-flex justify-content-between mb-1">
+          <strong>${escapeHtml(method)}</strong>
+          <span>${fmtCop(cents)} (${pct}%)</span>
+        </div>
+        <div class="progress progress-sm">
+          <div class="progress-bar bg-primary" style="width: ${pct}%"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderDashboardExtras() {
+  const capBox = document.getElementById('dashLocationCapStats');
+  const recentBox = document.getElementById('dashRecentTxList');
+  const badgeEl = document.getElementById('dashTxSummaryBadge');
+
+  const approvedCount = cachedTransactions.filter(t => t.status === 'APPROVED').length;
+  const declinedCount = cachedTransactions.filter(t => t.status === 'DECLINED').length;
+  if (badgeEl) {
+    badgeEl.textContent = `${approvedCount} Approved / ${declinedCount} Declined`;
+  }
+
+  if (capBox) {
+    const locs = Array.isArray(locState.locations) ? locState.locations : [];
+    if (locs.length === 0) {
+      capBox.innerHTML = `<div class="text-secondary small">No locations synced yet. Open <b>Business Locations</b> to load from DB.</div>`;
+    } else {
+      const ranked = [...locs]
+        .map(l => {
+          const cap = Number(locState.caps?.[l.id] || 5000000);
+          const processed = Number(l.processedToday || 0);
+          const pct = Math.min(100, Math.round((processed / Math.max(cap, 1)) * 100));
+          return { ...l, cap, processed, pct };
+        })
+        .sort((a, b) => b.processed - a.processed)
+        .slice(0, 5);
+
+      capBox.innerHTML = ranked.map(item => `
+        <div class="mb-2 pb-2 border-bottom border-secondary-subtle">
+          <div class="d-flex justify-content-between small mb-1">
+            <span>
+              <b>${escapeHtml(item.name)}</b>
+              <span class="text-secondary">(${escapeHtml(item.code)})</span>
+            </span>
+            <span><b>${formatCop(item.processed)}</b> / ${formatCop(item.cap)} (${item.pct}%)</span>
+          </div>
+          <div class="progress progress-sm">
+            <div class="progress-bar ${item.pct >= 90 ? 'bg-danger' : item.pct >= 70 ? 'bg-warning' : 'bg-success'}" style="width: ${item.pct}%"></div>
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+
+  if (recentBox) {
+    const latest = [...cachedTransactions].reverse().slice(0, 4);
+    if (latest.length === 0) {
+      recentBox.innerHTML = `<div class="text-secondary">No recent transactions available.</div>`;
+    } else {
+      recentBox.innerHTML = latest.map(tx => `
+        <div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle">
+          <div>
+            <code>${escapeHtml(tx.reference || 'TX')}</code>
+            <span class="badge bg-azure-lt ms-1">${escapeHtml(tx.paymentMethod || 'NFC')}</span>
+          </div>
+          <div>
+            <b class="me-2">${fmtCop(tx.amountInCents)}</b>
+            <span class="badge ${tx.status === 'APPROVED' ? 'bg-green-lt' : 'bg-red-lt'}">${escapeHtml(tx.status || '')}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+}
+
 async function loadAllData() {
   try {
     const [health, metrics, txs, emps] = await Promise.all([
@@ -187,41 +465,32 @@ async function loadAllData() {
         : '● H2 Embedded Connected';
     }
 
-    if (metrics) {
-      const volEl = document.getElementById('kpiVolume');
-      const txEl = document.getElementById('kpiTotalTx');
-      const rateEl = document.getElementById('kpiApprovalRate');
-      const teamEl = document.getElementById('kpiTeam');
-      if (volEl) volEl.textContent = fmtCop(metrics.totalApprovedAmountCents);
-      if (txEl) txEl.textContent = metrics.totalTransactionsCount ?? 0;
-      if (rateEl) rateEl.textContent = `${metrics.approvalRate ?? 0}%`;
-      if (teamEl) teamEl.textContent = Array.isArray(emps) ? emps.length : 0;
-
-      const byMethod = metrics.volumeByMethodCents || {};
-      const totalApproved = metrics.totalApprovedAmountCents || 1;
-      const box = document.getElementById('channelBreakdownBox');
-      if (box) {
-        box.innerHTML = Object.entries(byMethod).map(([method, cents]) => {
-          const pct = Math.round((cents / totalApproved) * 100);
-          return `
-            <div class="mb-3">
-              <div class="d-flex justify-content-between mb-1">
-                <strong>${escapeHtml(method)}</strong>
-                <span>${fmtCop(cents)} (${pct}%)</span>
-              </div>
-              <div class="progress progress-sm">
-                <div class="progress-bar bg-primary" style="width: ${pct}%"></div>
-              </div>
-            </div>
-          `;
-        }).join('');
-      }
-    }
-
     cachedTransactions = Array.isArray(txs) ? txs : [];
+    latestMetrics = metrics;
+    latestEmployeesCount = Array.isArray(emps) ? emps.length : 0;
+
+    const volEl = document.getElementById('kpiVolume');
+    const txEl = document.getElementById('kpiTotalTx');
+    const rateEl = document.getElementById('kpiApprovalRate');
+    const avgEl = document.getElementById('kpiAvgTicket');
+    const teamEl = document.getElementById('kpiTeam');
+
+    const extraTotalCents = Object.values(loadChannelExtra()).reduce((a, b) => a + Number(b || 0), 0);
+    const totalCents = Number(metrics?.totalApprovedAmountCents || 0) + extraTotalCents;
+    const totalCount = Number(metrics?.totalTransactionsCount || cachedTransactions.length || 0);
+    const avgCents = totalCount > 0 ? Math.round(totalCents / totalCount) : 0;
+
+    if (volEl) volEl.textContent = fmtCop(totalCents);
+    if (txEl) txEl.textContent = totalCount;
+    if (rateEl) rateEl.textContent = `${metrics?.approvalRate ?? 100}%`;
+    if (avgEl) avgEl.textContent = fmtCop(avgCents);
+    if (teamEl) teamEl.textContent = latestEmployeesCount;
+
+    renderChannelBreakdown();
     renderTransactionsTable();
     renderEmployeesTable(Array.isArray(emps) ? emps : []);
-    appendAuditLog(`Synced ${cachedTransactions.length} transactions and ${Array.isArray(emps) ? emps.length : 0} staff records.`);
+    renderDashboardExtras();
+    appendAuditLog(`Synced ${cachedTransactions.length} transactions and ${latestEmployeesCount} staff records.`);
   } catch (err) {
     console.error('Failed to load dashboard data:', err);
   }
@@ -260,23 +529,34 @@ function renderTransactionsTable() {
 document.getElementById('ledgerSearch')?.addEventListener('input', renderTransactionsTable);
 document.getElementById('ledgerStatusFilter')?.addEventListener('change', renderTransactionsTable);
 
-// ==================== PAYMENTS & QUICK NFC ====================
+// ==================== PAYMENTS & ADD MONEY LOADING ====================
 async function submitPayment({ customerName, customerEmail, amountCop, paymentMethodCode, token }) {
-  const res = await fetch(`${API}/transactions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      customerName,
-      customerEmail,
-      amountInCents: amountCop * 100,
-      paymentMethodCode,
-      token
-    })
-  });
-  const data = await res.json();
-  await loadAllData();
-  appendAuditLog(`Transaction ${data.reference || ''} (${paymentMethodCode}) -> ${data.status}`);
-  return { ok: res.ok, data };
+  const backendMethod = ['NFC', 'CARD', 'PSE', 'NEQUI'].includes(paymentMethodCode)
+    ? paymentMethodCode
+    : 'NFC';
+
+  try {
+    const res = await fetch(`${API}/transactions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customerName,
+        customerEmail,
+        amountInCents: Math.round(Number(amountCop)) * 100,
+        paymentMethodCode: backendMethod,
+        token
+      })
+    });
+    const data = await res.json();
+    await loadAllData();
+    appendAuditLog(`Transaction ${data.reference || ''} (${paymentMethodCode}) -> ${data.status}`);
+    return { ok: res.ok, data };
+  } catch (err) {
+    return {
+      ok: false,
+      data: { message: 'Could not reach payment backend.' }
+    };
+  }
 }
 
 function addProcessedToLocation(locationId, amountCop) {
@@ -301,76 +581,144 @@ function addProcessedToLocation(locationId, amountCop) {
   return targetLoc;
 }
 
+async function executeDashboardQuickCharge(amountCop) {
+  const cleanAmount = Number(amountCop || 0);
+  const selectedLocId = document.getElementById('quickNfcLocationSelect')?.value || '';
+  const selectedMethod = document.getElementById('quickNfcMethodSelect')?.value || 'NFC';
+  const loaderEl = document.getElementById('quickNfcLoader');
+  const loaderText = document.getElementById('quickNfcLoaderText');
+  const alertDiv = document.getElementById('quickNfcAlert');
+
+  if (!cleanAmount || cleanAmount < 100) {
+    if (alertDiv) {
+      alertDiv.innerHTML = `<div class="alert alert-warning small mb-0">Enter a valid amount ($100 COP or more).</div>`;
+    }
+    speakAction('Ingresa un monto válido');
+    return;
+  }
+
+  const targetPreview = locState.locations?.find((l) => String(l.id) === String(selectedLocId));
+  const locNamePreview = targetPreview ? targetPreview.name : 'la sede seleccionada';
+
+  if (loaderText) {
+    loaderText.textContent = `Adding ${formatCop(cleanAmount)} via ${selectedMethod} to ${locNamePreview}...`;
+  }
+  loaderEl?.classList.remove('d-none');
+  if (alertDiv) alertDiv.innerHTML = '';
+  speakAction(`Agregando ${cleanAmount} pesos por ${selectedMethod} en ${locNamePreview}`);
+
+  const interactiveBtns = document.querySelectorAll('.quick-nfc-btn, #btnQuickCustomCharge');
+  interactiveBtns.forEach(b => (b.disabled = true));
+
+  try {
+    await sleep(650);
+    const result = await submitPayment({
+      customerName: `${selectedMethod} Quick Customer`,
+      customerEmail: `${selectedMethod.toLowerCase()}@bycap.io`,
+      amountCop: cleanAmount,
+      paymentMethodCode: selectedMethod,
+      token: `tok_quick_${selectedMethod.toLowerCase()}`
+    });
+
+    if (result.ok) {
+      addChannelExtraCents(selectedMethod, cleanAmount * 100);
+      const updatedLoc = addProcessedToLocation(selectedLocId, cleanAmount);
+      const locLabel = updatedLoc ? updatedLoc.name : 'Selected Location';
+      renderChannelBreakdown();
+      renderDashboardExtras();
+
+      if (alertDiv) {
+        alertDiv.innerHTML = `
+          <div class="alert alert-success small mb-0">
+            Added ${formatCop(cleanAmount)} (${escapeHtml(selectedMethod)}): <code>${escapeHtml(result.data.reference)}</code><br>
+            Updated <b>${escapeHtml(locLabel)}</b> in Settlement &amp; Daily Cap.
+          </div>`;
+      }
+      speakAction(`Pago aprobado por ${cleanAmount} pesos en ${locLabel}`);
+    } else if (alertDiv) {
+      alertDiv.innerHTML = `<div class="alert alert-danger small mb-0">${escapeHtml(result.data.message || 'Payment failed')}</div>`;
+      speakAction('No se pudo completar el cobro');
+    }
+  } finally {
+    loaderEl?.classList.add('d-none');
+    interactiveBtns.forEach(b => (b.disabled = false));
+  }
+}
+
 document.getElementById('tablerPayForm')?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const result = await submitPayment({
-    customerName: document.getElementById('payName').value,
-    customerEmail: document.getElementById('payEmail').value,
-    amountCop: Number(document.getElementById('payAmount').value),
-    paymentMethodCode: document.getElementById('payMethod').value,
-    token: document.getElementById('payToken').value
-  });
+  const amountCop = Number(document.getElementById('payAmount').value);
+  const method = document.getElementById('payMethod').value;
+  const loader = document.getElementById('terminalChargeLoader');
+  const loaderText = document.getElementById('terminalChargeLoaderText');
+  const submitBtn = document.getElementById('btnTerminalAuthorize');
 
-  const box = document.getElementById('terminalReceiptBox');
-  if (!box) return;
-  if (result.ok) {
-    box.innerHTML = `
-      <div class="alert ${result.data.status === 'APPROVED' ? 'alert-success' : 'alert-danger'} mb-0">
-        <strong>Status: ${escapeHtml(result.data.status)}</strong><br>
-        Reference: <code>${escapeHtml(result.data.reference)}</code><br>
-        Amount: ${fmtCop(result.data.amountInCents)}<br>
-        Message: ${escapeHtml(result.data.gatewayMessage || '')}
-      </div>`;
-  } else {
-    box.innerHTML = `<div class="alert alert-danger mb-0">${escapeHtml(result.data.message || 'Payment failed')}</div>`;
+  if (loaderText) loaderText.textContent = `Adding ${formatCop(amountCop)} via ${method}...`;
+  loader?.classList.remove('d-none');
+  if (submitBtn) submitBtn.disabled = true;
+  speakAction(`Autorizando pago de ${amountCop} pesos por ${method}`);
+
+  try {
+    await sleep(600);
+    const result = await submitPayment({
+      customerName: document.getElementById('payName').value,
+      customerEmail: document.getElementById('payEmail').value,
+      amountCop,
+      paymentMethodCode: method,
+      token: document.getElementById('payToken').value
+    });
+
+    const box = document.getElementById('terminalReceiptBox');
+    if (!box) return;
+    if (result.ok) {
+      if (result.data.status === 'APPROVED') {
+        addChannelExtraCents(method, amountCop * 100);
+        renderChannelBreakdown();
+      }
+      box.innerHTML = `
+        <div class="alert ${result.data.status === 'APPROVED' ? 'alert-success' : 'alert-danger'} mb-0">
+          <strong>Status: ${escapeHtml(result.data.status)}</strong><br>
+          Reference: <code>${escapeHtml(result.data.reference)}</code><br>
+          Amount: ${fmtCop(result.data.amountInCents)}<br>
+          Message: ${escapeHtml(result.data.gatewayMessage || '')}
+        </div>`;
+      speakAction(`Transacción ${result.data.status}`);
+    } else {
+      box.innerHTML = `<div class="alert alert-danger mb-0">${escapeHtml(result.data.message || 'Payment failed')}</div>`;
+    }
+  } finally {
+    loader?.classList.add('d-none');
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
 document.querySelectorAll('.quick-nfc-btn').forEach(btn => {
   btn.addEventListener('click', async () => {
-    const amountCop = Number(btn.getAttribute('data-amount'));
-    const selectedLocId = document.getElementById('quickNfcLocationSelect')?.value || '';
-    const loaderEl = document.getElementById('quickNfcLoader');
-    const loaderText = document.getElementById('quickNfcLoaderText');
-    const alertDiv = document.getElementById('quickNfcAlert');
-
-    const targetPreview = locState.locations?.find((l) => String(l.id) === String(selectedLocId));
-    if (loaderText) {
-      loaderText.textContent = targetPreview
-        ? `Processing NFC tap for ${targetPreview.name}...`
-        : 'Processing NFC tap...';
-    }
-    loaderEl?.classList.remove('d-none');
-    if (alertDiv) alertDiv.innerHTML = '';
-    document.querySelectorAll('.quick-nfc-btn').forEach(b => (b.disabled = true));
-
-    try {
-      const result = await submitPayment({
-        customerName: 'NFC Tap Customer',
-        customerEmail: 'nfc@bycap.io',
-        amountCop,
-        paymentMethodCode: 'NFC',
-        token: 'tok_nfc_tap'
-      });
-
-      if (result.ok) {
-        const updatedLoc = addProcessedToLocation(selectedLocId, amountCop);
-        const locLabel = updatedLoc ? updatedLoc.name : 'Selected Location';
-        if (alertDiv) {
-          alertDiv.innerHTML = `
-            <div class="alert alert-success small mb-0">
-              Approved NFC: <code>${escapeHtml(result.data.reference)}</code> (${fmtCop(result.data.amountInCents)})<br>
-              Added to <b>${escapeHtml(locLabel)}</b> in Settlement &amp; Daily Cap.
-            </div>`;
-        }
-      } else if (alertDiv) {
-        alertDiv.innerHTML = `<div class="alert alert-danger small mb-0">${escapeHtml(result.data.message || 'NFC payment failed')}</div>`;
-      }
-    } finally {
-      loaderEl?.classList.add('d-none');
-      document.querySelectorAll('.quick-nfc-btn').forEach(b => (b.disabled = false));
-    }
+    await executeDashboardQuickCharge(Number(btn.getAttribute('data-amount')));
   });
+});
+
+document.getElementById('btnQuickCustomCharge')?.addEventListener('click', async () => {
+  const input = document.getElementById('quickCustomAmount');
+  await executeDashboardQuickCharge(Number(input?.value || 0));
+});
+
+document.getElementById('quickCustomAmount')?.addEventListener('keydown', async (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    await executeDashboardQuickCharge(Number(e.target.value || 0));
+  }
+});
+
+document.getElementById('btnDashGoLocations')?.addEventListener('click', () => activateView('view-locations'));
+document.getElementById('btnDashGoTerminal')?.addEventListener('click', () => activateView('view-terminal'));
+document.getElementById('btnDashGoLedger')?.addEventListener('click', () => activateView('view-ledger'));
+document.getElementById('btnDashResetDailyCaps')?.addEventListener('click', () => {
+  if (!Array.isArray(locState.locations)) return;
+  locState.locations.forEach(l => { l.processedToday = 0; });
+  saveLocState(locState);
+  renderAllLocationViews();
+  appendAuditLog('Reset processedToday across all business locations.', 'Acumulados diarios reiniciados a cero');
 });
 
 // ==================== TEAM & WEBHOOK ====================
@@ -389,11 +737,12 @@ function renderEmployeesTable(emps) {
 
 document.getElementById('employeeForm')?.addEventListener('submit', async (e) => {
   e.preventDefault();
+  const empName = document.getElementById('empName').value;
   const res = await fetch(`${API}/employees`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      fullName: document.getElementById('empName').value,
+      fullName: empName,
       email: document.getElementById('empEmail').value,
       role: document.getElementById('empRole').value
     })
@@ -402,7 +751,7 @@ document.getElementById('employeeForm')?.addEventListener('submit', async (e) =>
     document.getElementById('empName').value = '';
     document.getElementById('empEmail').value = '';
     await loadAllData();
-    appendAuditLog('New merchant employee saved.');
+    appendAuditLog(`New merchant employee "${empName}" saved.`, `Empleado ${empName} registrado`);
   }
 });
 
@@ -434,10 +783,11 @@ document.getElementById('btnSendWebhook')?.addEventListener('click', async () =>
   const out = document.getElementById('webhookOutput');
   if (out) out.textContent = JSON.stringify(data, null, 2);
   await loadAllData();
-  appendAuditLog(`Dispatched webhook for ${reference || 'N/A'}.`);
+  appendAuditLog(`Dispatched webhook for ${reference || 'N/A'}.`, `Webhook enviado con estado ${status}`);
 });
 
 document.getElementById('btnSyncAll')?.addEventListener('click', async () => {
+  speakAction('Sincronizando datos');
   await loadAllData();
   await syncLocationsFromDb();
 });
@@ -506,6 +856,7 @@ function runLocationHealthCheck() {
   const box = document.getElementById('location-health-checklist');
   if (!box) return;
   box.classList.remove('d-none');
+  speakAction('Ejecutando chequeo de sedes');
 
   if (locState.locations.length === 0) {
     box.innerHTML = `<span class="text-warning">⚠ No business locations loaded yet. Click <b>Sync DB Locations</b>.</span>`;
@@ -647,6 +998,7 @@ window.cycleLocationStatus = async function (id) {
   loc.status = nextStatus;
   saveLocState(locState);
   renderAllLocationViews();
+  speakAction(`Sede ${loc.name} cambiada a ${nextStatus}`);
   await patchLocationStatus(id, nextStatus);
 };
 
@@ -656,6 +1008,7 @@ window.closeLocation = async function (id) {
   loc.status = 'CLOSED';
   saveLocState(locState);
   renderAllLocationViews();
+  speakAction(`Sede ${loc.name} cerrada`);
   await patchLocationStatus(id, 'CLOSED');
 };
 
@@ -681,6 +1034,7 @@ window.removeAssignment = function (idx) {
   locState.assignments.splice(idx, 1);
   saveLocState(locState);
   renderAssignments();
+  speakAction('Asignación removida');
 };
 
 function renderPosBindings() {
@@ -709,6 +1063,7 @@ window.removePosBinding = function (idx) {
   locState.posBindings.splice(idx, 1);
   saveLocState(locState);
   renderPosBindings();
+  speakAction('Terminal desvinculada');
 };
 
 function renderSettlementCapPanel() {
@@ -750,13 +1105,17 @@ function renderAllLocationViews() {
   renderAssignments();
   renderPosBindings();
   renderSettlementCapPanel();
+  renderDashboardExtras();
 }
 
 function initBusinessLocationsModule() {
   if (!window.__bycapLocBound) {
     window.__bycapLocBound = true;
 
-    document.getElementById('btn-init-demo-merchant')?.addEventListener('click', syncLocationsFromDb);
+    document.getElementById('btn-init-demo-merchant')?.addEventListener('click', async () => {
+      speakAction('Sincronizando sedes desde la base de datos');
+      await syncLocationsFromDb();
+    });
     document.getElementById('btn-run-health-check')?.addEventListener('click', runLocationHealthCheck);
 
     document.getElementById('form-register-location')?.addEventListener('submit', async (e) => {
@@ -797,7 +1156,7 @@ function initBusinessLocationsModule() {
           document.getElementById('loc-city').value = 'Valledupar';
           document.getElementById('loc-department').value = 'Cesar';
           await syncLocationsFromDb();
-          appendAuditLog(`Saved location ${name} (${code}) to DB.`);
+          appendAuditLog(`Saved location ${name} (${code}) to DB.`, `Sede ${name} guardada`);
           return;
         }
       } catch (err) {}
@@ -817,6 +1176,7 @@ function initBusinessLocationsModule() {
       locState.caps[id] = 5000000;
       saveLocState(locState);
       renderAllLocationViews();
+      speakAction(`Sede ${name} registrada`);
     });
 
     ['loc-search', 'loc-filter-type', 'loc-filter-status'].forEach((id) => {
@@ -848,6 +1208,7 @@ function initBusinessLocationsModule() {
       saveLocState(locState);
       document.getElementById('assign-staff-name').value = '';
       renderAssignments();
+      speakAction(`${staffName} asignado a ${loc.name}`);
     });
 
     document.getElementById('form-bind-pos')?.addEventListener('submit', (e) => {
@@ -868,6 +1229,7 @@ function initBusinessLocationsModule() {
       saveLocState(locState);
       document.getElementById('pos-terminal-code').value = '';
       renderPosBindings();
+      speakAction(`Terminal ${terminalCode} vinculada`);
     });
 
     document.getElementById('cap-location-id')?.addEventListener('change', renderSettlementCapPanel);
@@ -878,6 +1240,8 @@ function initBusinessLocationsModule() {
       locState.caps[locId] = val;
       saveLocState(locState);
       renderSettlementCapPanel();
+      renderDashboardExtras();
+      speakAction(`Tope diario actualizado a ${val} pesos`);
     });
 
     document.getElementById('btn-close-location-batch')?.addEventListener('click', () => {
@@ -888,6 +1252,8 @@ function initBusinessLocationsModule() {
       loc.processedToday = 0;
       saveLocState(locState);
       renderSettlementCapPanel();
+      renderDashboardExtras();
+      speakAction(`Corte de caja realizado para ${loc.name}`);
     });
   }
 
@@ -896,8 +1262,8 @@ function initBusinessLocationsModule() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  updateVoiceButtonUi();
   if (appShell && !appShell.classList.contains('d-none')) {
     initBusinessLocationsModule();
   }
 });
-//this is ready
