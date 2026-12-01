@@ -31,6 +31,9 @@ function openDashboard(username) {
   appShell.classList.remove('d-none');
   appendAuditLog(`User "${username}" signed in.`);
   loadAllData();
+  if (typeof initBusinessLocationsModule === 'function') {
+    initBusinessLocationsModule();
+  }
 }
 
 const savedUser = sessionStorage.getItem('bycap_auth_user');
@@ -83,6 +86,10 @@ document.querySelectorAll('#sidebarNavList .nav-link').forEach(link => {
     document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
     document.getElementById(viewId).classList.add('active');
     document.getElementById('currentViewTitle').textContent = link.textContent.trim();
+
+    if (viewId === 'view-locations' && typeof initBusinessLocationsModule === 'function') {
+      initBusinessLocationsModule();
+    }
   });
 });
 
@@ -279,10 +286,12 @@ document.getElementById('btnSendWebhook').addEventListener('click', async () => 
   await loadAllData();
   appendAuditLog(`Dispatched webhook for ${reference || 'N/A'}.`);
 });
+
 document.getElementById('btnSyncAll').addEventListener('click', loadAllData);
+
 // ==================== BYCAP BUSINESS LOCATIONS (4 MODULES) ====================
-const DEFAULT_MERCHANT_ID = "11111111-1111-1111-1111-111111111111";
-const LOC_STORAGE_KEY = "bycap_loc_state_v1";
+const DEFAULT_MERCHANT_ID = '11111111-1111-1111-1111-111111111111';
+const LOC_STORAGE_KEY = 'bycap_loc_state_v1';
 
 function loadLocState() {
   try {
@@ -291,7 +300,7 @@ function loadLocState() {
   } catch (e) {}
   return {
     merchantInitialized: false,
-    merchantName: "Bycap Flagship Store Valledupar",
+    merchantName: 'Bycap Flagship Store Valledupar',
     locations: [],
     assignments: [],
     posBindings: [],
@@ -305,74 +314,72 @@ function saveLocState(state) {
 
 let locState = loadLocState();
 
-function escapeHtml(str = "") {
+function escapeHtml(str = '') {
   return String(str)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
 }
 
 function formatCop(amount = 0) {
-  return new Intl.NumberFormat("es-CO", {
-    style: "currency",
-    currency: "COP",
+  return new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
     maximumFractionDigits: 0
   }).format(Number(amount || 0));
 }
 
 function renderMerchantBanner() {
-  const titleEl = document.getElementById("merchant-status-title");
-  const descEl = document.getElementById("merchant-status-desc");
-  const bannerEl = document.getElementById("merchant-bootstrap-banner");
+  const titleEl = document.getElementById('merchant-status-title');
+  const descEl = document.getElementById('merchant-status-desc');
+  const bannerEl = document.getElementById('merchant-bootstrap-banner');
   if (!titleEl || !descEl || !bannerEl) return;
 
   if (locState.merchantInitialized) {
-    bannerEl.classList.remove("border-warning");
-    bannerEl.classList.add("border-success");
-    titleEl.className = "fw-bold text-success";
+    bannerEl.classList.remove('border-warning');
+    bannerEl.classList.add('border-success');
+    titleEl.className = 'fw-bold text-success';
     titleEl.textContent = `Merchant Active: ${locState.merchantName}`;
     descEl.innerHTML = `Merchant ID <code>${DEFAULT_MERCHANT_ID}</code> ready for location &amp; POS operations.`;
   } else {
-    bannerEl.classList.remove("border-success");
-    bannerEl.classList.add("border-warning");
-    titleEl.className = "fw-bold text-warning";
-    titleEl.textContent = "Merchant Missing in Local Environment";
+    bannerEl.classList.remove('border-success');
+    bannerEl.classList.add('border-warning');
+    titleEl.className = 'fw-bold text-yellow';
+    titleEl.textContent = 'Merchant Missing in Local Environment';
     descEl.innerHTML = `Merchant <code>${DEFAULT_MERCHANT_ID}</code> is not initialized yet. Click <b>Initialize Demo Merchant</b> to unlock locations.`;
   }
 }
 
 async function initDemoMerchant() {
   try {
-    await fetch("/api/merchants/seed", { method: "POST" }).catch(() => null);
+    await fetch('/api/merchants/seed', { method: 'POST' }).catch(() => null);
   } catch (e) {}
 
   locState.merchantInitialized = true;
   if (locState.locations.length === 0) {
     locState.locations.push({
-      id: "LOC-VDP-01",
-      name: "Sede Principal Valledupar",
-      code: "VDP-001",
-      type: "STORE",
-      address: "Carrera 9 #15-40",
-      city: "Valledupar",
-      department: "Cesar",
-      status: "ACTIVE",
+      id: 'LOC-VDP-01',
+      name: 'Sede Principal Valledupar',
+      code: 'VDP-001',
+      type: 'STORE',
+      address: 'Carrera 9 #15-40',
+      city: 'Valledupar',
+      department: 'Cesar',
+      status: 'ACTIVE',
       processedToday: 1450000
     });
-    locState.caps["LOC-VDP-01"] = 5000000;
+    locState.caps['LOC-VDP-01'] = 5000000;
   }
   saveLocState(locState);
   renderAllLocationViews();
-  if (typeof appendAuditLog === "function") {
-    appendAuditLog(`Initialized merchant ${DEFAULT_MERCHANT_ID} and default location.`);
-  }
+  appendAuditLog(`Initialized merchant ${DEFAULT_MERCHANT_ID} and default location.`);
 }
 
 function runLocationHealthCheck() {
-  const box = document.getElementById("location-health-checklist");
+  const box = document.getElementById('location-health-checklist');
   if (!box) return;
-  box.classList.remove("d-none");
+  box.classList.remove('d-none');
 
   if (!locState.merchantInitialized) {
     box.innerHTML = `<span class="text-danger">✖ Missing Merchant (${DEFAULT_MERCHANT_ID}). Initialize merchant first.</span>`;
@@ -387,20 +394,20 @@ function runLocationHealthCheck() {
   const items = locState.locations.map((loc) => {
     const staffCount = locState.assignments.filter((a) => a.locationId === loc.id).length;
     const posCount = locState.posBindings.filter((p) => p.locationId === loc.id).length;
-    const ready = loc.status === "ACTIVE" && staffCount > 0 && posCount > 0;
+    const ready = loc.status === 'ACTIVE' && staffCount > 0 && posCount > 0;
     const badge = ready
-      ? `<span class="badge bg-success-lt text-success">READY FOR NFC</span>`
-      : `<span class="badge bg-warning-lt text-warning">NEEDS SETUP</span>`;
-    return `<div class="d-flex justify-content-between py-1 border-bottom border-secondary">
+      ? `<span class="badge bg-green-lt text-success">READY FOR NFC</span>`
+      : `<span class="badge bg-yellow-lt text-warning">NEEDS SETUP</span>`;
+    return `<div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle">
       <span><b>${escapeHtml(loc.name)}</b> (${escapeHtml(loc.code)}) — Staff: ${staffCount} | POS: ${posCount}</span>
       ${badge}
     </div>`;
   });
-  box.innerHTML = items.join("");
+  box.innerHTML = items.join('');
 }
 
 function populateLocationSelects() {
-  const selects = ["assign-location-id", "pos-location-id", "cap-location-id"];
+  const selects = ['assign-location-id', 'pos-location-id', 'cap-location-id'];
   const activeOrAll = locState.locations;
   selects.forEach((id) => {
     const el = document.getElementById(id);
@@ -412,7 +419,7 @@ function populateLocationSelects() {
     }
     el.innerHTML = activeOrAll
       .map((l) => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)} (${escapeHtml(l.status)})</option>`)
-      .join("");
+      .join('');
     if (prev && activeOrAll.some((l) => l.id === prev)) {
       el.value = prev;
     }
@@ -420,17 +427,17 @@ function populateLocationSelects() {
 }
 
 function renderLocationsTable() {
-  const tbody = document.getElementById("locations-tbody");
+  const tbody = document.getElementById('locations-tbody');
   if (!tbody) return;
 
-  const q = (document.getElementById("loc-search")?.value || "").trim().toLowerCase();
-  const typeFilter = document.getElementById("loc-filter-type")?.value || "ALL";
-  const statusFilter = document.getElementById("loc-filter-status")?.value || "ALL";
+  const q = (document.getElementById('loc-search')?.value || '').trim().toLowerCase();
+  const typeFilter = document.getElementById('loc-filter-type')?.value || 'ALL';
+  const statusFilter = document.getElementById('loc-filter-status')?.value || 'ALL';
 
-  document.getElementById("loc-kpi-total").textContent = locState.locations.length;
-  document.getElementById("loc-kpi-active").textContent = locState.locations.filter((l) => l.status === "ACTIVE").length;
-  document.getElementById("loc-kpi-inactive").textContent = locState.locations.filter((l) => l.status === "INACTIVE").length;
-  document.getElementById("loc-kpi-closed").textContent = locState.locations.filter((l) => l.status === "CLOSED").length;
+  document.getElementById('loc-kpi-total').textContent = locState.locations.length;
+  document.getElementById('loc-kpi-active').textContent = locState.locations.filter((l) => l.status === 'ACTIVE').length;
+  document.getElementById('loc-kpi-inactive').textContent = locState.locations.filter((l) => l.status === 'INACTIVE').length;
+  document.getElementById('loc-kpi-closed').textContent = locState.locations.filter((l) => l.status === 'CLOSED').length;
 
   if (!locState.merchantInitialized && locState.locations.length === 0) {
     tbody.innerHTML = `<tr><td colspan="5" class="text-center text-danger py-3">No existe un comercio con el id ${DEFAULT_MERCHANT_ID}.</td></tr>`;
@@ -442,9 +449,9 @@ function renderLocationsTable() {
       !q ||
       l.name.toLowerCase().includes(q) ||
       l.code.toLowerCase().includes(q) ||
-      (l.city || "").toLowerCase().includes(q);
-    const matchType = typeFilter === "ALL" || l.type === typeFilter;
-    const matchStatus = statusFilter === "ALL" || l.status === statusFilter;
+      (l.city || '').toLowerCase().includes(q);
+    const matchType = typeFilter === 'ALL' || l.type === typeFilter;
+    const matchStatus = statusFilter === 'ALL' || l.status === statusFilter;
     return matchText && matchType && matchStatus;
   });
 
@@ -456,33 +463,33 @@ function renderLocationsTable() {
   tbody.innerHTML = filtered
     .map((l) => {
       const badgeClass =
-        l.status === "ACTIVE"
-          ? "bg-success-lt text-success"
-          : l.status === "INACTIVE"
-          ? "bg-warning-lt text-warning"
-          : "bg-danger-lt text-danger";
+        l.status === 'ACTIVE'
+          ? 'bg-green-lt text-success'
+          : l.status === 'INACTIVE'
+          ? 'bg-yellow-lt text-warning'
+          : 'bg-red-lt text-danger';
 
       const nextStatusBtn =
-        l.status === "CLOSED"
+        l.status === 'CLOSED'
           ? `<button type="button" class="btn btn-sm btn-outline-secondary" disabled title="CLOSED location cannot change status">Closed</button>`
-          : `<button type="button" class="btn btn-sm btn-outline-warning" onclick="cycleLocationStatus('${l.id}')">Toggle Status</button>
+          : `<button type="button" class="btn btn-sm btn-outline-warning me-1" onclick="cycleLocationStatus('${l.id}')">Toggle Status</button>
              <button type="button" class="btn btn-sm btn-outline-danger" onclick="closeLocation('${l.id}')">Close</button>`;
 
       return `<tr>
         <td><div class="fw-semibold">${escapeHtml(l.name)}</div><div class="text-secondary small">${escapeHtml(l.code)}</div></td>
         <td>${escapeHtml(l.type)}</td>
-        <td>${escapeHtml(l.city || "-")}</td>
+        <td>${escapeHtml(l.city || '-')}</td>
         <td><span class="badge ${badgeClass}">${escapeHtml(l.status)}</span></td>
         <td class="text-end">${nextStatusBtn}</td>
       </tr>`;
     })
-    .join("");
+    .join('');
 }
 
 window.cycleLocationStatus = function (id) {
   const loc = locState.locations.find((x) => x.id === id);
-  if (!loc || loc.status === "CLOSED") return;
-  loc.status = loc.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+  if (!loc || loc.status === 'CLOSED') return;
+  loc.status = loc.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
   saveLocState(locState);
   renderAllLocationViews();
 };
@@ -490,13 +497,13 @@ window.cycleLocationStatus = function (id) {
 window.closeLocation = function (id) {
   const loc = locState.locations.find((x) => x.id === id);
   if (!loc) return;
-  loc.status = "CLOSED";
+  loc.status = 'CLOSED';
   saveLocState(locState);
   renderAllLocationViews();
 };
 
 function renderAssignments() {
-  const container = document.getElementById("staff-assignments-list");
+  const container = document.getElementById('staff-assignments-list');
   if (!container) return;
   if (locState.assignments.length === 0) {
     container.innerHTML = `<div class="text-secondary">No staff assigned to locations yet.</div>`;
@@ -505,12 +512,12 @@ function renderAssignments() {
   container.innerHTML = locState.assignments
     .map((a, idx) => {
       const loc = locState.locations.find((l) => l.id === a.locationId);
-      return `<div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary">
-        <span><b>${escapeHtml(a.staffName)}</b> <span class="badge bg-primary-lt text-primary">${escapeHtml(a.role)}</span> → ${escapeHtml(loc ? loc.name : a.locationId)}</span>
+      return `<div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle">
+        <span><b>${escapeHtml(a.staffName)}</b> <span class="badge bg-azure-lt text-primary">${escapeHtml(a.role)}</span> → ${escapeHtml(loc ? loc.name : a.locationId)}</span>
         <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="removeAssignment(${idx})">Remove</button>
       </div>`;
     })
-    .join("");
+    .join('');
 }
 
 window.removeAssignment = function (idx) {
@@ -520,7 +527,7 @@ window.removeAssignment = function (idx) {
 };
 
 function renderPosBindings() {
-  const container = document.getElementById("pos-bindings-list");
+  const container = document.getElementById('pos-bindings-list');
   if (!container) return;
   if (locState.posBindings.length === 0) {
     container.innerHTML = `<div class="text-secondary">No POS / NFC readers bound to locations yet.</div>`;
@@ -529,16 +536,16 @@ function renderPosBindings() {
   container.innerHTML = locState.posBindings
     .map((p, idx) => {
       const loc = locState.locations.find((l) => l.id === p.locationId);
-      const isLocClosed = !loc || loc.status !== "ACTIVE";
+      const isLocClosed = !loc || loc.status !== 'ACTIVE';
       const statusBadge = isLocClosed
-        ? `<span class="badge bg-danger-lt text-danger">BLOCKED (Location ${loc ? loc.status : "Missing"})</span>`
-        : `<span class="badge bg-success-lt text-success">ONLINE (${escapeHtml(p.protocol)})</span>`;
-      return `<div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary">
+        ? `<span class="badge bg-red-lt text-danger">BLOCKED (Location ${loc ? loc.status : 'Missing'})</span>`
+        : `<span class="badge bg-green-lt text-success">ONLINE (${escapeHtml(p.protocol)})</span>`;
+      return `<div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle">
         <span><code>${escapeHtml(p.terminalCode)}</code> → ${escapeHtml(loc ? loc.name : p.locationId)} ${statusBadge}</span>
         <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="removePosBinding(${idx})">Unbind</button>
       </div>`;
     })
-    .join("");
+    .join('');
 }
 
 window.removePosBinding = function (idx) {
@@ -548,9 +555,9 @@ window.removePosBinding = function (idx) {
 };
 
 function renderSettlementCapPanel() {
-  const panel = document.getElementById("settlement-cap-panel");
-  const selectEl = document.getElementById("cap-location-id");
-  const inputEl = document.getElementById("cap-amount-input");
+  const panel = document.getElementById('settlement-cap-panel');
+  const selectEl = document.getElementById('cap-location-id');
+  const inputEl = document.getElementById('cap-amount-input');
   if (!panel || !selectEl) return;
 
   const locId = selectEl.value;
@@ -572,8 +579,8 @@ function renderSettlementCapPanel() {
       <span>Processed today: <b>${formatCop(processed)}</b></span>
       <span>Daily cap: <b>${formatCop(cap)}</b> (${pct}%)</span>
     </div>
-    <div class="progress bg-secondary" style="height: 8px;">
-      <div class="progress-bar ${pct >= 90 ? "bg-danger" : pct >= 70 ? "bg-warning" : "bg-success"}" style="width: ${pct}%"></div>
+    <div class="progress progress-sm">
+      <div class="progress-bar ${pct >= 90 ? 'bg-danger' : pct >= 70 ? 'bg-warning' : 'bg-success'}" style="width: ${pct}%"></div>
     </div>
   `;
 }
@@ -594,20 +601,20 @@ function initBusinessLocationsModule() {
   }
   window.__bycapLocBound = true;
 
-  document.getElementById("btn-init-demo-merchant")?.addEventListener("click", initDemoMerchant);
-  document.getElementById("btn-run-health-check")?.addEventListener("click", runLocationHealthCheck);
+  document.getElementById('btn-init-demo-merchant')?.addEventListener('click', initDemoMerchant);
+  document.getElementById('btn-run-health-check')?.addEventListener('click', runLocationHealthCheck);
 
-  document.getElementById("form-register-location")?.addEventListener("submit", (e) => {
+  document.getElementById('form-register-location')?.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!locState.merchantInitialized) {
       locState.merchantInitialized = true;
     }
-    const name = document.getElementById("loc-name").value.trim();
-    const code = document.getElementById("loc-code").value.trim().toUpperCase();
-    const type = document.getElementById("loc-type").value;
-    const address = document.getElementById("loc-address").value.trim();
-    const city = document.getElementById("loc-city").value.trim();
-    const department = document.getElementById("loc-department").value.trim();
+    const name = document.getElementById('loc-name').value.trim();
+    const code = document.getElementById('loc-code').value.trim().toUpperCase();
+    const type = document.getElementById('loc-type').value;
+    const address = document.getElementById('loc-address').value.trim();
+    const city = document.getElementById('loc-city').value.trim();
+    const department = document.getElementById('loc-department').value.trim();
     if (!name || !code) return;
 
     const id = `${code}-${Date.now().toString().slice(-4)}`;
@@ -619,51 +626,52 @@ function initBusinessLocationsModule() {
       address,
       city,
       department,
-      status: "ACTIVE",
+      status: 'ACTIVE',
       processedToday: 0
     });
     locState.caps[id] = 5000000;
     saveLocState(locState);
     e.target.reset();
-    document.getElementById("loc-city").value = "Valledupar";
-    document.getElementById("loc-department").value = "Cesar";
+    document.getElementById('loc-city').value = 'Valledupar';
+    document.getElementById('loc-department').value = 'Cesar';
     renderAllLocationViews();
+    appendAuditLog(`Registered location ${name} (${code}).`);
   });
 
-  ["loc-search", "loc-filter-type", "loc-filter-status"].forEach((id) => {
-    document.getElementById(id)?.addEventListener("input", renderLocationsTable);
-    document.getElementById(id)?.addEventListener("change", renderLocationsTable);
+  ['loc-search', 'loc-filter-type', 'loc-filter-status'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', renderLocationsTable);
+    document.getElementById(id)?.addEventListener('change', renderLocationsTable);
   });
 
-  document.getElementById("form-assign-staff")?.addEventListener("submit", (e) => {
+  document.getElementById('form-assign-staff')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const locationId = document.getElementById("assign-location-id").value;
-    const staffName = document.getElementById("assign-staff-name").value.trim();
-    const role = document.getElementById("assign-staff-role").value;
+    const locationId = document.getElementById('assign-location-id').value;
+    const staffName = document.getElementById('assign-staff-name').value.trim();
+    const role = document.getElementById('assign-staff-role').value;
     const loc = locState.locations.find((l) => l.id === locationId);
     if (!loc) return;
-    if (loc.status === "CLOSED") {
-      alert("No se puede asignar personal a una sede en estado CLOSED.");
+    if (loc.status === 'CLOSED') {
+      alert('No se puede asignar personal a una sede en estado CLOSED.');
       return;
     }
     const exists = locState.assignments.some(
       (a) => a.locationId === locationId && a.staffName.toLowerCase() === staffName.toLowerCase()
     );
     if (exists) {
-      alert("Ese empleado ya está asignado a esta sede.");
+      alert('Ese empleado ya está asignado a esta sede.');
       return;
     }
     locState.assignments.push({ locationId, staffName, role });
     saveLocState(locState);
-    document.getElementById("assign-staff-name").value = "";
+    document.getElementById('assign-staff-name').value = '';
     renderAssignments();
   });
 
-  document.getElementById("form-bind-pos")?.addEventListener("submit", (e) => {
+  document.getElementById('form-bind-pos')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const locationId = document.getElementById("pos-location-id").value;
-    const terminalCode = document.getElementById("pos-terminal-code").value.trim().toUpperCase();
-    const protocol = document.getElementById("pos-protocol").value;
+    const locationId = document.getElementById('pos-location-id').value;
+    const terminalCode = document.getElementById('pos-terminal-code').value.trim().toUpperCase();
+    const protocol = document.getElementById('pos-protocol').value;
     if (!locationId || !terminalCode) return;
 
     const existingIdx = locState.posBindings.findIndex((p) => p.terminalCode === terminalCode);
@@ -673,22 +681,22 @@ function initBusinessLocationsModule() {
       locState.posBindings.push({ locationId, terminalCode, protocol });
     }
     saveLocState(locState);
-    document.getElementById("pos-terminal-code").value = "";
+    document.getElementById('pos-terminal-code').value = '';
     renderPosBindings();
   });
 
-  document.getElementById("cap-location-id")?.addEventListener("change", renderSettlementCapPanel);
-  document.getElementById("btn-save-cap")?.addEventListener("click", () => {
-    const locId = document.getElementById("cap-location-id").value;
-    const val = Number(document.getElementById("cap-amount-input").value || 0);
+  document.getElementById('cap-location-id')?.addEventListener('change', renderSettlementCapPanel);
+  document.getElementById('btn-save-cap')?.addEventListener('click', () => {
+    const locId = document.getElementById('cap-location-id').value;
+    const val = Number(document.getElementById('cap-amount-input').value || 0);
     if (!locId || val <= 0) return;
     locState.caps[locId] = val;
     saveLocState(locState);
     renderSettlementCapPanel();
   });
 
-  document.getElementById("btn-close-location-batch")?.addEventListener("click", () => {
-    const locId = document.getElementById("cap-location-id").value;
+  document.getElementById('btn-close-location-batch')?.addEventListener('click', () => {
+    const locId = document.getElementById('cap-location-id').value;
     const loc = locState.locations.find((l) => l.id === locId);
     if (!loc) return;
     alert(`Corte de caja generado para ${loc.name}: ${formatCop(loc.processedToday || 0)}. Reiniciando acumulado diario a $0.`);
@@ -700,4 +708,4 @@ function initBusinessLocationsModule() {
   renderAllLocationViews();
 }
 
-document.addEventListener("DOMContentLoaded", initBusinessLocationsModule);
+document.addEventListener('DOMContentLoaded', initBusinessLocationsModule);
