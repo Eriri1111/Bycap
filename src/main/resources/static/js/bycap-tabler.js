@@ -7,6 +7,10 @@ const REGISTERED_CREDENTIALS = {
 
 let cachedTransactions = [];
 
+if (window.location.search) {
+  window.history.replaceState({}, document.title, window.location.pathname);
+}
+
 const fmtCop = (cents) =>
   new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })
     .format((cents || 0) / 100);
@@ -20,6 +24,25 @@ function appendAuditLog(message) {
   list.prepend(item);
 }
 
+// ==================== VIEW SWITCHER ====================
+function activateView(viewId) {
+  const link = document.querySelector(`#sidebarNavList .nav-link[data-view="${viewId}"]`);
+  const targetSection = document.getElementById(viewId);
+  if (!link || !targetSection) return;
+
+  document.querySelectorAll('#sidebarNavList .nav-link').forEach(l => l.classList.remove('active'));
+  link.classList.add('active');
+
+  document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
+  targetSection.classList.add('active');
+  document.getElementById('currentViewTitle').textContent = link.textContent.trim();
+  sessionStorage.setItem('bycap_active_view', viewId);
+
+  if (viewId === 'view-locations') {
+    initBusinessLocationsModule();
+  }
+}
+
 // ==================== LOGIN ====================
 const loginScreen = document.getElementById('loginScreen');
 const appShell = document.getElementById('appShell');
@@ -31,8 +54,11 @@ function openDashboard(username) {
   appShell.classList.remove('d-none');
   appendAuditLog(`User "${username}" signed in.`);
   loadAllData();
-  if (typeof initBusinessLocationsModule === 'function') {
-    initBusinessLocationsModule();
+  initBusinessLocationsModule();
+
+  const lastView = sessionStorage.getItem('bycap_active_view');
+  if (lastView && document.getElementById(lastView)) {
+    activateView(lastView);
   }
 }
 
@@ -57,6 +83,7 @@ document.getElementById('loginForm').addEventListener('submit', (e) => {
 
 document.getElementById('btnLogout').addEventListener('click', () => {
   sessionStorage.removeItem('bycap_auth_user');
+  sessionStorage.removeItem('bycap_active_view');
   appShell.classList.add('d-none');
   loginScreen.classList.remove('d-none');
   document.getElementById('loginUser').value = '';
@@ -79,17 +106,7 @@ document.getElementById('floatingSidebarTab').addEventListener('click', toggleSi
 document.querySelectorAll('#sidebarNavList .nav-link').forEach(link => {
   link.addEventListener('click', (e) => {
     e.preventDefault();
-    document.querySelectorAll('#sidebarNavList .nav-link').forEach(l => l.classList.remove('active'));
-    link.classList.add('active');
-
-    const viewId = link.getAttribute('data-view');
-    document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
-    document.getElementById(viewId).classList.add('active');
-    document.getElementById('currentViewTitle').textContent = link.textContent.trim();
-
-    if (viewId === 'view-locations' && typeof initBusinessLocationsModule === 'function') {
-      initBusinessLocationsModule();
-    }
+    activateView(link.getAttribute('data-view'));
   });
 });
 
@@ -289,9 +306,18 @@ document.getElementById('btnSendWebhook').addEventListener('click', async () => 
 
 document.getElementById('btnSyncAll').addEventListener('click', loadAllData);
 
-// ==================== BYCAP BUSINESS LOCATIONS (4 MODULES) ====================
+// ==================== BYCAP BUSINESS LOCATIONS (4 MODULES + 6 TYPES) ====================
 const DEFAULT_MERCHANT_ID = '11111111-1111-1111-1111-111111111111';
 const LOC_STORAGE_KEY = 'bycap_loc_state_v1';
+
+const BUSINESS_TYPE_LABELS = {
+  STORE: 'Store',
+  RESTAURANT: 'Restaurant',
+  SERVICE: 'Service',
+  SUPERMARKET: 'Supermarket / Retail',
+  PHARMACY: 'Pharmacy & Health',
+  OTHER: 'Other'
+};
 
 function loadLocState() {
   try {
@@ -475,9 +501,11 @@ function renderLocationsTable() {
           : `<button type="button" class="btn btn-sm btn-outline-warning me-1" onclick="cycleLocationStatus('${l.id}')">Toggle Status</button>
              <button type="button" class="btn btn-sm btn-outline-danger" onclick="closeLocation('${l.id}')">Close</button>`;
 
+      const typeLabel = BUSINESS_TYPE_LABELS[l.type] || l.type;
+
       return `<tr>
         <td><div class="fw-semibold">${escapeHtml(l.name)}</div><div class="text-secondary small">${escapeHtml(l.code)}</div></td>
-        <td>${escapeHtml(l.type)}</td>
+        <td><span class="badge bg-azure-lt">${escapeHtml(typeLabel)}</span></td>
         <td>${escapeHtml(l.city || '-')}</td>
         <td><span class="badge ${badgeClass}">${escapeHtml(l.status)}</span></td>
         <td class="text-end">${nextStatusBtn}</td>
@@ -606,6 +634,8 @@ function initBusinessLocationsModule() {
 
   document.getElementById('form-register-location')?.addEventListener('submit', (e) => {
     e.preventDefault();
+    e.stopPropagation();
+
     if (!locState.merchantInitialized) {
       locState.merchantInitialized = true;
     }
@@ -645,6 +675,8 @@ function initBusinessLocationsModule() {
 
   document.getElementById('form-assign-staff')?.addEventListener('submit', (e) => {
     e.preventDefault();
+    e.stopPropagation();
+
     const locationId = document.getElementById('assign-location-id').value;
     const staffName = document.getElementById('assign-staff-name').value.trim();
     const role = document.getElementById('assign-staff-role').value;
@@ -669,6 +701,8 @@ function initBusinessLocationsModule() {
 
   document.getElementById('form-bind-pos')?.addEventListener('submit', (e) => {
     e.preventDefault();
+    e.stopPropagation();
+
     const locationId = document.getElementById('pos-location-id').value;
     const terminalCode = document.getElementById('pos-terminal-code').value.trim().toUpperCase();
     const protocol = document.getElementById('pos-protocol').value;

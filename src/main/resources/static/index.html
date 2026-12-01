@@ -23,7 +23,6 @@
       padding: 0.65rem 0.45rem;
       box-shadow: 0 4px 14px rgba(0,0,0,0.45);
     }
-    /* Spade shape with NFC icon inside */
     .bycap-spade-badge {
       position: relative;
       display: inline-flex;
@@ -52,7 +51,6 @@
       pointer-events: none;
       line-height: 1;
     }
-    /* Neon network background for Login */
     #loginScreen {
       position: relative;
       overflow: hidden;
@@ -446,7 +444,7 @@
             </div>
           </section>
 
-          <!-- 5. BUSINESS LOCATIONS (4 MODULES) -->
+          <!-- 5. BUSINESS LOCATIONS (4 MODULES + 6 TYPES) -->
           <section id="view-locations" class="view-section">
             <div class="row row-cards mb-3">
               <div class="col-6 col-lg-3">
@@ -490,7 +488,7 @@
                     <h3 class="card-title mb-0">Register Business Location</h3>
                   </div>
                   <div class="card-body">
-                    <form id="form-register-location">
+                    <form id="form-register-location" onsubmit="return false;">
                       <div class="mb-3">
                         <label class="form-label required">Name</label>
                         <input type="text" id="loc-name" class="form-control" placeholder="e.g., Restaurante El Rancho" required>
@@ -506,6 +504,9 @@
                             <option value="STORE">Store</option>
                             <option value="RESTAURANT">Restaurant</option>
                             <option value="SERVICE">Service</option>
+                            <option value="SUPERMARKET">Supermarket / Retail</option>
+                            <option value="PHARMACY">Pharmacy &amp; Health</option>
+                            <option value="OTHER">Other</option>
                           </select>
                         </div>
                       </div>
@@ -533,7 +534,7 @@
                           <input type="email" id="loc-email" class="form-control" placeholder="sede@bycap.co">
                         </div>
                       </div>
-                      <button type="submit" class="btn btn-primary w-100">Save Location</button>
+                      <button type="submit" id="btn-save-location" class="btn btn-primary w-100">Save Location</button>
                     </form>
                   </div>
                 </div>
@@ -577,6 +578,9 @@
                           <option value="STORE">Store</option>
                           <option value="RESTAURANT">Restaurant</option>
                           <option value="SERVICE">Service</option>
+                          <option value="SUPERMARKET">Supermarket / Retail</option>
+                          <option value="PHARMACY">Pharmacy &amp; Health</option>
+                          <option value="OTHER">Other</option>
                         </select>
                       </div>
                       <div class="col-md-3">
@@ -612,7 +616,7 @@
                     <h3 class="card-title mb-0">Staff-to-Location Assignment</h3>
                   </div>
                   <div class="card-body">
-                    <form id="form-assign-staff" class="row g-2 mb-3">
+                    <form id="form-assign-staff" onsubmit="return false;" class="row g-2 mb-3">
                       <div class="col-md-4">
                         <select id="assign-location-id" class="form-select" required></select>
                       </div>
@@ -640,7 +644,7 @@
                     <h3 class="card-title mb-0">POS &amp; NFC Terminal Binding</h3>
                   </div>
                   <div class="card-body">
-                    <form id="form-bind-pos" class="row g-2 mb-3">
+                    <form id="form-bind-pos" onsubmit="return false;" class="row g-2 mb-3">
                       <div class="col-md-4">
                         <select id="pos-location-id" class="form-select" required></select>
                       </div>
