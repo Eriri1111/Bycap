@@ -1,0 +1,149 @@
+.sr-root {
+  --sr-series: #338ced;
+  --sr-ink: var(--tblr-body-color, #efefef);
+  --sr-ink-2: var(--tblr-secondary, #9c9c9c);
+  --sr-grid: rgba(255, 255, 255, 0.08);
+  --sr-axis: rgba(255, 255, 255, 0.24);
+  --sr-wash: rgba(255, 255, 255, 0.05);
+}
+
+.sr-root .sr-kpi-note {
+  color: var(--sr-ink-2);
+  font-size: 0.8rem;
+}
+
+.sr-chart {
+  position: relative;
+  min-height: 240px;
+}
+
+.sr-chart svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.sr-chart text {
+  fill: var(--sr-ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-chart text.sr-peak {
+  fill: var(--sr-ink);
+  font-weight: 600;
+}
+
+.sr-grid {
+  stroke: var(--sr-grid);
+  stroke-width: 1;
+}
+
+.sr-axis {
+  stroke: var(--sr-axis);
+  stroke-width: 1;
+}
+
+.sr-bar {
+  fill: var(--sr-series);
+}
+
+.sr-band {
+  fill: transparent;
+}
+
+.sr-band:hover {
+  fill: var(--sr-wash);
+}
+
+.sr-empty {
+  color: var(--sr-ink-2);
+  padding: 4rem 0;
+  text-align: center;
+}
+
+.sr-tooltip {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0b1220;
+  color: var(--sr-ink);
+  font-size: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, calc(-100% - 10px));
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.sr-tooltip.show {
+  opacity: 1;
+}
+
+.sr-tooltip .sr-tip-muted {
+  color: var(--sr-ink-2);
+}
+
+.sr-methods {
+  position: relative;
+}
+
+.sr-hbar-row {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+  border-radius: 4px;
+  outline: none;
+}
+
+.sr-hbar-row:hover,
+.sr-hbar-row:focus-visible {
+  background: var(--sr-wash);
+}
+
+.sr-hbar-label {
+  color: var(--sr-ink);
+  font-size: 0.85rem;
+}
+
+.sr-hbar-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sr-hbar {
+  flex: 0 0 auto;
+  height: 12px;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  background: var(--sr-series);
+}
+
+.sr-hbar-value {
+  color: var(--sr-ink);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sr-root details summary {
+  cursor: pointer;
+}
+
+.sr-root .sr-scroll {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.sr-root td.sr-num,
+.sr-root th.sr-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
