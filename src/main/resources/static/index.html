@@ -93,6 +93,7 @@
       box-shadow: 0 0 20px rgba(34, 211, 238, 0.16);
     }
   </style>
+  <link href="css/sales-reports.css" rel="stylesheet"/>
 </head>
 <body class="theme-dark">
 
@@ -213,6 +214,12 @@
               <a class="nav-link" href="#" data-view="view-ledger">
                 <span class="nav-link-icon"><i class="ti ti-database"></i></span>
                 <span class="nav-link-title">Transaction Ledger</span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" href="#" data-view="view-reports">
+                <span class="nav-link-icon"><i class="ti ti-chart-bar"></i></span>
+                <span class="nav-link-title">Sales Reports</span>
               </a>
             </li>
             <li class="nav-item">
@@ -551,6 +558,8 @@
               </div>
             </div>
           </section>
+
+          <section id="view-reports" class="view-section"></section>
 
           <!-- 4. MERCHANT TEAM & ROLES -->
           <section id="view-team" class="view-section">
@@ -995,5 +1004,6 @@
     })();
   </script>
   <script src="js/bycap-tabler.js"></script>
+  <script src="js/sales-reports.js"></script>
 </body>
 </html>
